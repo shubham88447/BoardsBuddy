@@ -7,6 +7,78 @@ const UI = (function () {
   const config = window.BOARDSBUDDY_CONFIG || {};
 
   /* ==========================================================================
+     0. Safe HTML Escaping & MathJax Rendering Helpers
+     ========================================================================== */
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /**
+   * Validate external/relative URLs against dangerous schemes (javascript:, data:, vbscript:, file:)
+   */
+  function safeHttpUrl(rawUrl, { allowBlob = true } = {}) {
+    if (!rawUrl || typeof rawUrl !== 'string') return '';
+    const trimmed = rawUrl.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    if (!trimmed || trimmed.startsWith('\\')) return '';
+
+    let decoded = trimmed;
+    try {
+      decoded = decodeURIComponent(trimmed);
+    } catch (_) {}
+    const normalized = decoded.replace(/[\s\u0000-\u001f\u007f]/g, '').toLowerCase();
+
+    if (/^(javascript|data|vbscript|file):/i.test(normalized)) {
+      return '';
+    }
+
+    if (trimmed.startsWith('//')) {
+      return '';
+    }
+
+    if (allowBlob && /^blob:/i.test(trimmed)) {
+      return trimmed;
+    }
+
+    if (/^https?:\/\//i.test(trimmed)) {
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          return parsed.href;
+        }
+      } catch (_) {
+        return '';
+      }
+      return '';
+    }
+
+    // Allow relative paths (pages/..., study-materials/..., /..., #...)
+    if (/^[a-zA-Z0-9_./#?=&%-]+$/.test(trimmed)) {
+      return trimmed;
+    }
+    return '';
+  }
+
+  function typesetMath(targetEl) {
+    if (!window.MathJax) return;
+    try {
+      if (typeof window.MathJax.typesetPromise === 'function') {
+        const targets = targetEl ? [targetEl] : undefined;
+        window.MathJax.typesetPromise(targets).catch(err => {
+          console.warn('MathJax typeset warning:', err);
+        });
+      }
+    } catch (err) {
+      console.warn('MathJax error:', err);
+    }
+  }
+
+  /* ==========================================================================
      1. Theme Management (Light / Dark Mode)
      ========================================================================== */
   function initTheme() {
@@ -77,10 +149,17 @@ const UI = (function () {
       info: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`
     };
 
-    toast.innerHTML = `
-      <div style="flex-shrink: 0; margin-top: 1px;">${icons[type] || icons.info}</div>
-      <div style="flex: 1;">${message}</div>
-    `;
+    const iconWrap = document.createElement('div');
+    iconWrap.style.flexShrink = '0';
+    iconWrap.style.marginTop = '1px';
+    iconWrap.innerHTML = icons[type] || icons.info;
+
+    const msgWrap = document.createElement('div');
+    msgWrap.style.flex = '1';
+    msgWrap.textContent = String(message ?? '');
+
+    toast.appendChild(iconWrap);
+    toast.appendChild(msgWrap);
 
     container.appendChild(toast);
 
@@ -138,6 +217,18 @@ const UI = (function () {
         label: 'PYQ Solutions',
         url: `${prefix}pyq-solutions.html`,
         icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`
+      },
+      {
+        key: 'quiz',
+        label: 'Quiz',
+        url: `${prefix}quiz.html`,
+        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`
+      },
+      {
+        key: 'bookmarks',
+        label: 'Bookmarks',
+        url: `${prefix}bookmarks.html`,
+        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`
       }
     ];
 
@@ -178,7 +269,7 @@ const UI = (function () {
     if (pill) {
       pill.innerHTML = `
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
-        <span>${selectedBoard} • ${selectedClass}</span>
+        <span>${escapeHtml(selectedBoard)} • ${escapeHtml(selectedClass)}</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 12px; height: 12px;"><path d="M6 9l6 6 6-6"/></svg>
       `;
       pill.setAttribute('href', selectUrl);
@@ -192,12 +283,17 @@ const UI = (function () {
       const isAdmin = await window.AuthService.checkIsAdmin();
 
       if (user) {
-        const name = user.user_metadata?.full_name || user.email?.split('@')[0] || 'Student';
+        const name = user.user_metadata?.full_name || user.user_metadata?.name || user.email?.split('@')[0] || 'Student';
+        const avatarUrl = user.user_metadata?.avatar_url || user.user_metadata?.picture || null;
+        const avatarMarkup = avatarUrl
+          ? `<img src="${escapeHtml(avatarUrl)}" alt="" class="header-user-avatar" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.style.display='inline-block';"><svg style="display:none;" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`
+          : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+
         userContainer.innerHTML = `
           ${isAdmin ? `<a href="${isPagesDir ? '../admin/index.html' : 'admin/index.html'}" class="btn btn-sm btn-outline" style="border-color: #ef4444; color: #ef4444;">Admin Portal</a>` : ''}
           <a href="${profileUrl}" class="btn btn-sm btn-secondary" title="View Account Profile">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <span>${name}</span>
+            ${avatarMarkup}
+            <span>${escapeHtml(name)}</span>
           </a>
           <button id="logout-btn" class="btn btn-sm btn-ghost" title="Logout">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
@@ -258,7 +354,7 @@ const UI = (function () {
           if (window.DbService) {
             const results = await window.DbService.searchResources(query);
             if (results.length === 0) {
-              resultsContainer.innerHTML = `<div class="text-center text-muted" style="padding: 2rem;">No study materials found for "${query}".</div>`;
+              resultsContainer.innerHTML = `<div class="text-center text-muted" style="padding: 2rem;">No study materials found for "${escapeHtml(query)}".</div>`;
               return;
             }
 
@@ -266,12 +362,12 @@ const UI = (function () {
             const viewerUrl = isPages ? 'viewer.html' : 'pages/viewer.html';
 
             resultsContainer.innerHTML = results.map(r => `
-              <a href="${viewerUrl}?resourceId=${r.id}" class="search-result-item">
+              <a href="${viewerUrl}?resourceId=${encodeURIComponent(r.id)}&type=${encodeURIComponent(r.type || 'notes')}" class="search-result-item">
                 <div>
-                  <div style="font-weight: 600; font-size: 0.95rem;">${r.title}</div>
-                  <div style="font-size: 0.8rem; color: var(--text-muted);">${r.subjects?.name || 'Class 10'} • ${r.type.toUpperCase().replace('_', ' ')}</div>
+                  <div style="font-weight: 600; font-size: 0.95rem;">${escapeHtml(r.title)}</div>
+                  <div style="font-size: 0.8rem; color: var(--text-muted);">${escapeHtml(r.subjects?.name || 'Study Resource')} • ${escapeHtml((r.type || '').toUpperCase().replace('_', ' '))}</div>
                 </div>
-                <span class="badge badge-primary">${r.type}</span>
+                <span class="badge badge-primary">${escapeHtml(r.type)}</span>
               </a>
             `).join('');
           }
@@ -305,7 +401,9 @@ const UI = (function () {
      ========================================================================== */
   function formatContent(text) {
     if (!text) return '';
-    let html = text
+    // Escape raw HTML first to prevent stored XSS while keeping Markdown & MathJax formatting intact
+    const escaped = escapeHtml(text);
+    const html = escaped
       // Headings
       .replace(/^### (.*$)/gim, '<h3>$1</h3>')
       .replace(/^## (.*$)/gim, '<h2>$1</h2>')
@@ -313,12 +411,12 @@ const UI = (function () {
       // Bold & Italic
       .replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>')
       .replace(/\*(.*?)\*/gim, '<em>$1</em>')
-      // Inline math $$ or `
+      // Inline & block math
       .replace(/\$\$(.*?)\$\$/gim, '<span class="math-block" style="font-family: var(--font-mono); background: var(--bg-surface-muted); padding: 0.2rem 0.5rem; border-radius: 4px; font-weight: 600; color: var(--primary-600);">$1</span>')
       .replace(/\$(.*?)\$/gim, '<span class="math-inline" style="font-family: var(--font-mono); background: var(--bg-surface-muted); padding: 0.1rem 0.35rem; border-radius: 4px; color: var(--primary-600);">$1</span>')
       .replace(/`([^`]+)`/gim, '<code style="font-family: var(--font-mono); background: var(--bg-surface-muted); padding: 0.1rem 0.4rem; border-radius: 4px;">$1</code>')
-      // Blockquotes
-      .replace(/^\> (.*$)/gim, '<blockquote style="border-left: 3px solid var(--primary-500); padding-left: 1rem; color: var(--text-secondary); margin: 1rem 0; font-style: italic;">$1</blockquote>')
+      // Blockquotes (escaped '>' becomes '&gt;')
+      .replace(/^&gt; (.*$)/gim, '<blockquote style="border-left: 3px solid var(--primary-500); padding-left: 1rem; color: var(--text-secondary); margin: 1rem 0; font-style: italic;">$1</blockquote>')
       // Horizontal rules
       .replace(/^---$/gim, '<hr style="border: none; border-top: 1px solid var(--border-subtle); margin: 2rem 0;">')
       // Newlines to breaks
@@ -335,12 +433,18 @@ const UI = (function () {
     const protectedPages = [
       'notes.html',
       'short-notes.html',
+      'pyqs.html',
       'chapterwise-pyqs.html',
       'pyq-solutions.html',
+      'quiz.html',
+      'bookmarks.html',
       '/notes',
       '/short-notes',
+      '/pyqs',
       '/chapterwise-pyqs',
-      '/pyq-solutions'
+      '/pyq-solutions',
+      '/quiz',
+      '/bookmarks'
     ];
 
     document.addEventListener('click', (e) => {
@@ -390,6 +494,9 @@ const UI = (function () {
   });
 
   return {
+    escapeHtml,
+    safeHttpUrl,
+    typesetMath,
     initTheme,
     toggleTheme,
     showToast,

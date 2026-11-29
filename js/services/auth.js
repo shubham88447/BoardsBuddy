@@ -7,6 +7,10 @@ const AuthService = (function () {
   const bridge = window.BoardsBuddyClient;
   const config = window.BOARDSBUDDY_CONFIG || {};
 
+  function isDemoModeAllowed() {
+    return Boolean(!bridge.isLive() && typeof bridge.isDemoAllowed === 'function' && bridge.isDemoAllowed());
+  }
+
   /**
    * Register a new student account
    */
@@ -32,8 +36,8 @@ const AuthService = (function () {
       });
       if (error) throw error;
       return data;
-    } else {
-      // Local demo mode simulation
+    } else if (isDemoModeAllowed()) {
+      // Local dev demo mode simulation ONLY
       const mockUser = {
         id: 'usr-' + Math.random().toString(36).substring(2, 9),
         email: email.trim(),
@@ -46,7 +50,96 @@ const AuthService = (function () {
       };
       localStorage.setItem(config.STORAGE_KEYS.USER_SESSION, JSON.stringify(mockUser));
       return { user: mockUser, session: { user: mockUser } };
+    } else {
+      throw new Error('Authentication service is temporarily unavailable. Demo signup is disabled in production.');
     }
+  }
+
+  /**
+   * Synchronize authenticated user profile in public.profiles (without duplicating rows or elevating roles)
+   */
+  async function syncUserProfile(user) {
+    if (!user || !user.id) return null;
+
+    const fullName =
+      user.user_metadata?.full_name ||
+      user.user_metadata?.name ||
+      (user.email ? user.email.split('@')[0] : 'Student');
+
+    const avatarUrl =
+      user.user_metadata?.avatar_url ||
+      user.user_metadata?.picture ||
+      null;
+
+    if (bridge.isLive()) {
+      try {
+        const payload = {
+          id: user.id,
+          email: user.email || null,
+          full_name: fullName,
+          avatar_url: avatarUrl,
+          updated_at: new Date().toISOString()
+        };
+
+        let { data, error } = await bridge.client
+          .from('profiles')
+          .upsert(payload, { onConflict: 'id' })
+          .select()
+          .maybeSingle();
+
+        // Graceful fallback if email column migration has not been applied yet
+        if (error && /email/i.test(error.message || '')) {
+          const fallbackPayload = {
+            id: user.id,
+            full_name: fullName,
+            avatar_url: avatarUrl,
+            updated_at: new Date().toISOString()
+          };
+          const retry = await bridge.client
+            .from('profiles')
+            .upsert(fallbackPayload, { onConflict: 'id' })
+            .select()
+            .maybeSingle();
+          data = retry.data;
+          error = retry.error;
+        }
+
+        if (error) {
+          console.warn('Profile sync warning:', error.message);
+          return null;
+        }
+        return data;
+      } catch (err) {
+        console.warn('Profile sync failed:', err);
+        return null;
+      }
+    }
+    return {
+      id: user.id,
+      email: user.email || null,
+      full_name: fullName,
+      avatar_url: avatarUrl,
+      created_at: user.created_at || new Date().toISOString()
+    };
+  }
+
+  /**
+   * Sign in or register using Google OAuth via Supabase Auth
+   */
+  async function signInWithGoogle() {
+    if (!bridge.isLive()) {
+      throw new Error('Google Sign-In requires a live Supabase connection with Google OAuth configured.');
+    }
+
+    const { data, error } = await bridge.client.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin + '/pages/auth.html'
+      }
+    });
+
+    if (error) throw error;
+    return data;
   }
 
   /**
@@ -64,24 +157,22 @@ const AuthService = (function () {
       });
       if (error) throw error;
       return data;
-    } else {
-      // Local demo authentication
-      let role = 'student';
-      if (email.toLowerCase().includes('admin')) {
-        role = 'admin';
-      }
+    } else if (isDemoModeAllowed()) {
+      // Local dev demo authentication ONLY (never elevates to admin from email string)
       const mockUser = {
-        id: 'usr-demo-' + (role === 'admin' ? 'admin' : 'student'),
+        id: 'usr-demo-student',
         email: email.trim(),
         user_metadata: {
-          full_name: role === 'admin' ? 'Designated Admin' : 'Demo Student',
+          full_name: 'Demo Student',
           selected_board: config.DEFAULTS.BOARD_NAME,
           selected_class: config.DEFAULTS.CLASS_NAME
         },
-        role: role
+        role: 'student'
       };
       localStorage.setItem(config.STORAGE_KEYS.USER_SESSION, JSON.stringify(mockUser));
       return { user: mockUser, session: { user: mockUser } };
+    } else {
+      throw new Error('Authentication service is temporarily unavailable. Demo sign-in is disabled in production.');
     }
   }
 
@@ -95,7 +186,7 @@ const AuthService = (function () {
     }
     localStorage.removeItem(config.STORAGE_KEYS.USER_SESSION);
 
-    const protectedPages = ['notes.html', 'short-notes.html', 'chapterwise-pyqs.html', 'pyq-solutions.html', 'profile.html'];
+    const protectedPages = ['notes.html', 'short-notes.html', 'pyqs.html', 'chapterwise-pyqs.html', 'pyq-solutions.html', 'quiz.html', 'profile.html', 'bookmarks.html'];
     const isProtected = protectedPages.some(p => window.location.pathname.includes(p));
     if (isProtected) {
       const isPagesDir = window.location.pathname.includes('/pages/');
@@ -116,8 +207,10 @@ const AuthService = (function () {
       });
       if (error) throw error;
       return data;
+    } else if (isDemoModeAllowed()) {
+      return { message: 'Password reset link sent (simulated for local dev mode).' };
     } else {
-      return { message: 'Password reset link sent (simulated for local mode).' };
+      throw new Error('Password reset service is temporarily unavailable.');
     }
   }
 
@@ -128,9 +221,15 @@ const AuthService = (function () {
     if (bridge.isLive()) {
       const { data: { session } } = await bridge.client.auth.getSession();
       return session?.user || null;
+    } else if (isDemoModeAllowed()) {
+      try {
+        const saved = localStorage.getItem(config.STORAGE_KEYS.USER_SESSION);
+        return saved ? JSON.parse(saved) : null;
+      } catch {
+        return null;
+      }
     } else {
-      const saved = localStorage.getItem(config.STORAGE_KEYS.USER_SESSION);
-      return saved ? JSON.parse(saved) : null;
+      return null;
     }
   }
 
@@ -160,9 +259,11 @@ const AuthService = (function () {
         console.error('Failed to verify admin status:', e);
         return false;
       }
-    } else {
-      // In local demo mode, verify role property
+    } else if (isDemoModeAllowed()) {
+      // In local dev demo mode ONLY, verify explicit role property
       return user.role === 'admin';
+    } else {
+      return false;
     }
   }
 
@@ -180,7 +281,9 @@ const AuthService = (function () {
           } catch (_) {}
         }
       }
+      return false;
     }
+    if (!isDemoModeAllowed()) return false;
     const local = localStorage.getItem(config.STORAGE_KEYS.USER_SESSION);
     return !!local;
   }
@@ -193,7 +296,8 @@ const AuthService = (function () {
 
     const user = await getCurrentUser();
     if (!user) {
-      const message = options.message || 'Please log in or create an account to access this content.';
+      const msgArg = typeof options === 'string' ? options : options?.message;
+      const message = msgArg || 'Please log in or create an account to access this content.';
       const isPagesDir = window.location.pathname.includes('/pages/');
       const authPath = isPagesDir ? 'auth.html' : 'pages/auth.html';
       const currentUrl = window.location.pathname + window.location.search + window.location.hash;
@@ -235,6 +339,8 @@ const AuthService = (function () {
   return {
     signUp,
     signIn,
+    signInWithGoogle,
+    syncUserProfile,
     signOut,
     resetPassword,
     getCurrentUser,

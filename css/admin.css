@@ -335,4 +335,7 @@
     font-size: 0.825rem;
     white-space: nowrap;
   }
+  dialog.modal .modal-body [style*="grid-template-columns"] {
+    grid-template-columns: 1fr !important;
+  }
 }

@@ -4,18 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Privacy Policy — BoardsBuddy</title>
-  <meta name="description" content="Read the BoardsBuddy Privacy Policy to understand how student data, Supabase authentication, session storage, and security practices are handled.">
-  
+  <meta name="description" content="Read the BoardsBuddy Privacy Policy to understand what account data, Supabase authentication, Google OAuth, bookmarks, quiz attempts, localStorage, and Vercel hosting logs are used.">
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  
+
   <link rel="stylesheet" href="../css/variables.css">
   <link rel="stylesheet" href="../css/base.css">
   <link rel="stylesheet" href="../css/layout.css">
   <link rel="stylesheet" href="../css/components.css">
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
 </head>
 <body>
 
@@ -32,7 +32,7 @@
       <div class="header-actions">
         <a href="select.html" class="board-class-pill" title="Change Board or Class">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
-          <span id="header-board-class-text">Maharashtra Board • Class 10</span>
+          <span id="header-board-class-text">Select Board & Class</span>
         </a>
 
         <button class="header-search-btn" title="Search study materials (Ctrl + K)">
@@ -63,82 +63,106 @@
     </nav>
 
     <!-- Page Header Banner -->
-    <div class="page-header" style="max-width: 820px; margin: 0 auto 2.5rem; text-align: center;">
-      <div class="badge badge-primary" style="margin-bottom: 0.75rem; display: inline-block;">Transparency & Safety</div>
+    <section class="info-page-header">
+      <div class="badge badge-primary">Data Practices</div>
       <h1>Privacy Policy</h1>
-      <p style="font-size: 1.05rem; line-height: 1.6; color: var(--text-muted);">
-        Last updated: October 2026. This policy outlines how BoardsBuddy collects, uses, and safeguards information when you use our educational website.
+      <p>
+        Last updated: November 2026. This policy documents the actual data collected, stored, and processed by BoardsBuddy (<a href="https://boardsbuddy.vercel.app" class="info-inline-link">boardsbuddy.vercel.app</a>).
       </p>
-    </div>
+    </section>
 
     <!-- Content Card -->
-    <div style="max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 2rem;">
-      
-      <div class="card" style="padding: 2.25rem; border-radius: var(--radius-lg); background: var(--surface-card); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 1.75rem;">
-        
-        <section>
-          <h2 style="font-size: 1.25rem; color: var(--text-primary); margin-bottom: 0.75rem;">1. Information We Collect</h2>
-          <p style="color: var(--text-secondary); line-height: 1.7; margin-bottom: 0.75rem;">
-            BoardsBuddy is an educational study portal designed for students. We practice strict data minimization and only collect details necessary for providing authentication and tailored study access:
+    <div class="info-stack">
+      <article class="info-card">
+
+        <section class="info-section">
+          <h2>1. Scope & Anonymous Browsing</h2>
+          <p>
+            BoardsBuddy is an educational study portal supporting multiple education boards, classes, and subjects. Publicly listed textbooks can be viewed without creating an account. Accessing gated study sections (PYQs, Quizzes, Chapter Notes, Short Notes, Chapterwise PYQs, PYQ Solutions, Bookmarks, and Student Profile) requires signing in.
           </p>
-          <ul style="color: var(--text-secondary); line-height: 1.7; padding-left: 1.5rem; display: flex; flex-direction: column; gap: 0.5rem;">
-            <li><strong>Account Credentials:</strong> When you create a student account, we collect your email address, display name, and password. Passwords are cryptographically hashed and never stored in plain text.</li>
-            <li><strong>Academic Preferences:</strong> Your selected education board (e.g., Maharashtra State Board) and class (Class 10 SSC) to deliver relevant study materials.</li>
-            <li><strong>Technical Session Data:</strong> Standard HTTP request logs, browser user agents, and IP addresses automatically processed by our hosting infrastructure (Vercel) to ensure site reliability and prevent automated abuse.</li>
+        </section>
+
+        <section class="info-section">
+          <h2>2. Information Actually Collected & Stored</h2>
+          <p>
+            Based on the current application implementation, the following categories of data are stored when you use specific features:
+          </p>
+          <ul class="info-list">
+            <li><strong>Supabase Authentication:</strong> When you register or sign in with email and password, Supabase Auth processes your email address, full name metadata, and hashed password (BoardsBuddy frontend code never stores plain-text passwords in its database tables). Authenticated sessions use JWT session tokens managed by Supabase Auth.</li>
+            <li><strong>Google OAuth (When Enabled & Selected):</strong> If you choose <em>Continue with Google</em>, authentication is handled through Google OAuth and Supabase Auth. Supabase receives the basic profile fields Google shares (such as email address, display name, and profile picture URL), which BoardsBuddy syncs to your profile record.</li>
+            <li><strong>Profile & Role Records (<code>profiles</code> & <code>user_roles</code>):</strong> Stores your user ID, email address, display name, avatar URL, timestamps, user role (<code>student</code> or <code>admin</code>), and saved board/class selection.</li>
+            <li><strong>Selected Board, Class & Subject Preferences:</strong> Your active education board and class selection are stored in browser <code>localStorage</code> and synced to your <code>profiles</code> record when signed in so your subjects stay selected across visits.</li>
+            <li><strong>Bookmarks (<code>bookmarks</code> & <code>quiz_bookmarks</code>):</strong> Signed-in users can bookmark study PDFs, quiz configurations (subject, selected chapters, difficulty, question count), and individual MCQ questions. When the quiz bookmark table is active in Supabase, quiz bookmarks are saved in PostgreSQL; otherwise a browser <code>localStorage</code> fallback stores them locally on your device.</li>
+            <li><strong>Quiz Attempts & Scores (<code>quiz_attempts</code> & <code>quiz_responses</code>):</strong> When a signed-in student completes a quiz, the selected board/class/subject/chapters, difficulty level, generated question IDs, submitted option selections, correct/incorrect counts, percentage score, and timestamps are saved so you can review past attempts.</li>
+            <li><strong>Student Progress (<code>student_progress</code>):</strong> Records chapters you mark as in progress or completed along with the last accessed timestamp.</li>
+            <li><strong>Contact Form Messages (<code>contact_messages</code>):</strong> Submitting the <a href="contact-us.html" class="info-inline-link">Contact Us</a> form sends your name, email address, topic, optional board/class context, message text, and (if signed in) your user ID to the backend database so an administrator can review your inquiry.</li>
           </ul>
         </section>
 
-        <section>
-          <h2 style="font-size: 1.25rem; color: var(--text-primary); margin-bottom: 0.75rem;">2. Authentication & Supabase Infrastructure</h2>
-          <p style="color: var(--text-secondary); line-height: 1.7;">
-            Our authentication service is powered by <strong>Supabase</strong>, an open-source, industry-standard backend platform. When you register or sign in, authentication is validated through Supabase Auth using secure JSON Web Tokens (JWT). Your session token is stored locally in your browser's local storage so you remain signed in while moving between study sections without repeated login prompts.
+        <section class="info-section">
+          <h2>3. Browser <code>localStorage</code> Usage</h2>
+          <p>
+            BoardsBuddy stores functional settings directly in your browser's <code>localStorage</code> so the interface works smoothly across pages:
           </p>
-        </section>
-
-        <section>
-          <h2 style="font-size: 1.25rem; color: var(--text-primary); margin-bottom: 0.75rem;">3. How Your Information Is Used</h2>
-          <p style="color: var(--text-secondary); line-height: 1.7; margin-bottom: 0.75rem;">
-            Information collected on BoardsBuddy is strictly utilized for:
-          </p>
-          <ul style="color: var(--text-secondary); line-height: 1.7; padding-left: 1.5rem; display: flex; flex-direction: column; gap: 0.5rem;">
-            <li>Granting authenticated access to protected educational sections, including Notes, Short Notes, Chapter-wise PYQs, and PYQ Solutions.</li>
-            <li>Remembering your user interface preferences, such as Dark Mode or Light Mode.</li>
-            <li>Maintaining the security of educational materials through database Row Level Security (RLS) policies.</li>
+          <ul class="info-list">
+            <li><strong>Theme preference:</strong> <code>boardsbuddy_theme</code> (light or dark mode).</li>
+            <li><strong>Curriculum selection state:</strong> <code>boardsbuddy_selected_board</code>, <code>boardsbuddy_selected_class</code>, <code>boardsbuddy_selected_board_id</code>, <code>boardsbuddy_selected_class_id</code>, and <code>boardsbuddy_selected_subject</code>.</li>
+            <li><strong>Authentication tokens:</strong> Supabase Auth stores its active session token in browser storage (<code>sb-*-auth-token</code>). In offline/local demo mode, local fallback keys store demo study/bookmark/quiz data only on your browser.</li>
           </ul>
-          <p style="color: var(--text-secondary); line-height: 1.7; margin-top: 0.75rem;">
-            We do <strong>not</strong> sell, rent, trade, or monetize your personal information to third-party advertisers or data brokers.
+          <p>
+            BoardsBuddy does not embed third-party behavioral advertising scripts or marketing pixels. However, external authentication or CDN providers invoked by the site may use technical cookies or request metadata according to their own policies.
           </p>
         </section>
 
-        <section>
-          <h2 style="font-size: 1.25rem; color: var(--text-primary); margin-bottom: 0.75rem;">4. Public vs. Protected Content</h2>
-          <p style="color: var(--text-secondary); line-height: 1.7;">
-            Visitors can browse and read official Maharashtra State Board Textbooks and full Previous Year Question (PYQ) Papers completely anonymously without creating an account or providing any personal details. Access to teacher notes, quick revision formulas, and chapter-wise answer solutions requires a verified student login.
+        <section class="info-section">
+          <h2>4. Vercel Hosting Logs & Third-Party Services</h2>
+          <p>
+            To deliver the website, authenticate accounts, and render mathematical equations and PDFs, BoardsBuddy relies on external services:
+          </p>
+          <ul class="info-list">
+            <li><strong>Vercel:</strong> Hosts the web application and automatically processes standard HTTP edge/server logs (such as IP address, request path, user-agent string, and timestamps) for traffic delivery, abuse prevention, and diagnostics.</li>
+            <li><strong>Supabase:</strong> Provides PostgreSQL database hosting, authentication (email/password and Google OAuth integration), Row Level Security enforcement, and file storage buckets for study PDFs and thumbnails.</li>
+            <li><strong>Google:</strong> Used if you sign in via Google OAuth, and via Google Fonts CDNs (<code>fonts.googleapis.com</code> / <code>fonts.gstatic.com</code>) for web typography.</li>
+            <li><strong>jsDelivr CDN:</strong> Serves client libraries including <code>@supabase/supabase-js</code>, <code>pdfjs-dist</code> (in-browser PDF rendering), and <code>MathJax</code> (rendering math equations).</li>
+            <li><strong>GitHub:</strong> Hosts the public project repository and Issue Tracker if you choose to view source code or post feedback on GitHub.</li>
+          </ul>
+          <p>
+            These providers operate under their own privacy notices and log retention policies. We do not sell user profiles or study records to data brokers or advertisers.
           </p>
         </section>
 
-        <section>
-          <h2 style="font-size: 1.25rem; color: var(--text-primary); margin-bottom: 0.75rem;">5. Local Storage and Cookies</h2>
-          <p style="color: var(--text-secondary); line-height: 1.7;">
-            BoardsBuddy uses browser <code>localStorage</code> to store your theme choice (<code>boardsbuddy_theme</code>), board selection (<code>boardsbuddy_board</code>), and local session authentication keys. We do not use third-party tracking pixels or behavioral advertising cookies.
+        <section class="info-section">
+          <h2>5. Security Measures & Limitations</h2>
+          <p>
+            Traffic between your browser, Vercel hosting, and Supabase API endpoints uses HTTPS/TLS transport encryption. Within Supabase PostgreSQL, Row Level Security (RLS) policies restrict profile updates, bookmarks, student progress, and saved quiz attempts to the authenticated owner (<code>auth.uid()</code>) and administrators (<code>is_admin()</code>), while contact messages are insert-only for visitors and readable only by administrators. Privileged administrative Supabase keys are never embedded in client-side frontend files. While we apply these safeguards, no web platform or third-party cloud service can guarantee absolute immunity from technical incidents or infrastructure provider logging.
           </p>
         </section>
 
-        <section>
-          <h2 style="font-size: 1.25rem; color: var(--text-primary); margin-bottom: 0.75rem;">6. Data Security & Storage</h2>
-          <p style="color: var(--text-secondary); line-height: 1.7;">
-            All data transmissions between your browser and our servers are encrypted using Transport Layer Security (TLS/HTTPS). Database records are protected by PostgreSQL Row Level Security (RLS) rules that restrict record modifications strictly to verified administrators.
+        <section class="info-section">
+          <h2>6. Data Retention & Account Deletion</h2>
+          <p>
+            Account profiles, bookmarks, syllabus progress, and signed-in quiz history remain stored as long as your account is active, and contact submissions remain stored until reviewed or removed by an administrator.
+          </p>
+          <div class="info-note-box">
+            <strong>Account Deletion Procedure:</strong> BoardsBuddy does not currently provide an automated self-service "Delete Account" button inside the profile page. You can remove individual bookmarks on the <a href="bookmarks.html" class="info-inline-link">Bookmarks</a> page, sign out, or clear your browser <code>localStorage</code> anytime. To request permanent deletion of your account and profile records, please submit a request via the <a href="contact-us.html" class="info-inline-link">Contact Us</a> page (selecting <em>Privacy or Account Data Request</em>) or through <a href="https://github.com/shubham88447/BoardsBuddy/issues" target="_blank" rel="noopener noreferrer" class="info-inline-link">GitHub Issues</a>; deleting your auth user cascades to linked profile, bookmark, progress, and quiz records in the database schema. Note that hosted server logs managed by Vercel or Supabase are governed by those providers' automatic log rotation schedules.
+          </div>
+        </section>
+
+        <section class="info-section">
+          <h2>7. Student Accounts & Children's Privacy</h2>
+          <p>
+            BoardsBuddy is built for school and board-exam learners across multiple classes, which includes minors. Public textbooks require no registration or personal information. Students under the applicable age of digital consent should create an account or sign in with Google only with parent, guardian, or teacher awareness and permission. We collect only basic academic/profile identifiers (name, email, board/class choice, and study activity) needed to operate study features and do not show targeted advertisements. Parents or guardians who wish to review or delete a minor's account or contact submission may request removal via <a href="contact-us.html" class="info-inline-link">Contact Us</a> or GitHub Issues.
           </p>
         </section>
 
-        <section>
-          <h2 style="font-size: 1.25rem; color: var(--text-primary); margin-bottom: 0.75rem;">7. Contacting the Website Operator</h2>
-          <p style="color: var(--text-secondary); line-height: 1.7;">
-            If you have questions or concerns regarding this Privacy Policy, or if you would like to request deletion of your account and associated profile data, please contact the website maintainer via our official GitHub repository at <a href="https://github.com/shubham88447/BoardsBuddy/issues" target="_blank" rel="noopener noreferrer" style="color: var(--primary-400); text-decoration: underline;">GitHub Issues</a> or submit an inquiry through our <a href="contact-us.html" style="color: var(--primary-400); text-decoration: underline;">Contact Us</a> page.
+        <section class="info-section">
+          <h2>8. Policy Changes & Contact</h2>
+          <p>
+            As BoardsBuddy adds new features or education boards, this Privacy Policy will be updated accordingly with an updated revision date above. For privacy questions or data removal requests, please reach out through <a href="contact-us.html" class="info-inline-link">Contact Us</a> or our <a href="https://github.com/shubham88447/BoardsBuddy" target="_blank" rel="noopener noreferrer" class="info-inline-link">GitHub Repository</a>.
           </p>
         </section>
 
-      </div>
+      </article>
     </div>
   </main>
 
@@ -152,7 +176,8 @@
           </div>
           <span>BoardsBuddy</span>
         </a>
-        <p>Curated educational textbooks and resources for Maharashtra Board Class 10.</p>
+        <p>Your trusted companion for board exam preparation across multiple boards, classes, and subjects.</p>
+        <h4>Prepare Smart. Practice More. Score Better.</h4>
       </div>
 
       <div class="footer-col">
@@ -164,6 +189,8 @@
           <li><a href="pyqs.html">PYQs</a></li>
           <li><a href="chapterwise-pyqs.html">Chapterwise PYQs</a></li>
           <li><a href="pyq-solutions.html">PYQ Solutions</a></li>
+          <li><a href="quiz.html">Quiz</a></li>
+          <li><a href="bookmarks.html">Bookmarks</a></li>
         </ul>
       </div>
 
@@ -180,8 +207,7 @@
     </div>
 
     <div class="footer-bottom">
-      <div>&copy; 2026 BoardsBuddy. Designed for Maharashtra Board Class 10 Students.</div>
-
+      <div>&copy; 2026 BoardsBuddy. All rights reserved. Built for board examination learners.</div>
     </div>
   </footer>
 
@@ -193,7 +219,7 @@
   <script src="../js/utils/ui.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
-      UI.init();
+      UI.renderStudyNav('');
     });
   </script>
 </body>

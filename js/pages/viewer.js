@@ -490,7 +490,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       const isExternal = window.StorageService?.isExternalUrl(fileUrl);
       const pdfSource = window.StorageService?.getPdfSource
-        ? await window.StorageService.getPdfSource(fileUrl)
+        ? await window.StorageService.getPdfSource(resource || fileUrl)
         : { type: 'url', url: fileUrl, isExternal };
 
       let docInitParams;
@@ -558,11 +558,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (prev) prev.remove();
 
     const isAdmin = await AuthService.checkIsAdmin();
-    const fallbackFileUrl = resource.file_url || resource.external_url;
-    let hostname = 'cart.ebalbharati.in';
+    const fallbackFileUrl = UI.safeHttpUrl(resource.file_url || resource.external_url);
+    let hostname = 'external host';
     try {
-      hostname = new URL(fallbackFileUrl).hostname;
+      if (fallbackFileUrl) hostname = new URL(fallbackFileUrl).hostname;
     } catch (_) {}
+
+    const safeFallbackHref = UI.escapeHtml(fallbackFileUrl || '#');
+    const safeHost = UI.escapeHtml(hostname);
 
     const fallbackDiv = document.createElement('div');
     fallbackDiv.id = 'pdf-cors-fallback-box';
@@ -573,20 +576,24 @@ document.addEventListener('DOMContentLoaded', async () => {
       </div>
       <h3 class="pdf-cors-title">External PDF Access Restricted</h3>
       <div class="pdf-cors-desc">
-        <p>This textbook is hosted on an external server (<code>${hostname}</code>) that does not provide <code>Access-Control-Allow-Origin</code> headers. Web browsers block client-side JavaScript from fetching external documents cross-origin for security.</p>
-        <p style="margin-top: 0.5rem; color: var(--text-muted); font-size: 0.85rem;">You can open the original textbook in a new tab or download it directly to your device:</p>
+        <p>This resource is hosted on an external server (<code>${safeHost}</code>) that does not provide <code>Access-Control-Allow-Origin</code> headers. Web browsers block client-side JavaScript from fetching external documents cross-origin for security.</p>
+        <p style="margin-top: 0.5rem; color: var(--text-muted); font-size: 0.85rem;">You can open the original document in a new tab or download it directly to your device:</p>
       </div>
 
-      <div class="pdf-cors-actions">
-        <a href="${fallbackFileUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          <span>Open Official Textbook in New Tab</span>
-        </a>
-        <a href="${fallbackFileUrl}" download target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Download PDF</span>
-        </a>
-      </div>
+      ${fallbackFileUrl ? `
+        <div class="pdf-cors-actions">
+          <a href="${safeFallbackHref}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            <span>Open Resource in New Tab</span>
+          </a>
+          ${resource.allow_download !== false ? `
+            <a href="${safeFallbackHref}" download target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Download PDF</span>
+            </a>
+          ` : ''}
+        </div>
+      ` : ''}
 
       ${isAdmin ? `
         <div class="pdf-cors-admin-box">
@@ -636,13 +643,24 @@ document.addEventListener('DOMContentLoaded', async () => {
         UI.showToast(`Uploading ${file.name} to study-materials bucket...`, 'info');
 
         try {
-          const uploaded = await StorageService.uploadAndSaveResource(file, resource.id, 'study-materials', 'textbooks');
+          const targetBucket = StorageService.getBucketForResourceType(resource.type || 'textbook');
+          const uploaded = await StorageService.uploadAndSaveResource(file, resource.id, targetBucket, 'textbooks');
           resource.file_url = uploaded.fullUrl;
+          resource.storage_bucket = uploaded.bucket;
+          resource.storage_path = uploaded.path;
           UI.showToast('Textbook uploaded to Supabase Storage and saved! Loading in viewer...', 'success');
 
           const downloadBtn = document.getElementById('download-resource-btn');
           if (downloadBtn) {
-            downloadBtn.href = uploaded.fullUrl;
+            downloadBtn.href = '#';
+            downloadBtn.onclick = async (ev) => {
+              ev.preventDefault();
+              try {
+                await StorageService.downloadResourcePdf(resource);
+              } catch (dlErr) {
+                UI.showToast(dlErr.message, 'error');
+              }
+            };
             downloadBtn.classList.remove('hidden');
           }
 
@@ -661,8 +679,28 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     let currentResource = null;
 
+    // Early auth gate for explicitly requested non-textbook content types
+    const requestedType = urlParams.get('type');
+    if (requestedType && requestedType !== 'textbook') {
+      const isEarlyAuthed = await AuthService.requireUserAuth({
+        message: 'Please log in or create an account to access this content.'
+      });
+      if (!isEarlyAuthed) return;
+    }
+
     if (resourceId) {
-      currentResource = await DbService.getResourceById(resourceId);
+      try {
+        currentResource = await DbService.getResourceById(resourceId);
+      } catch (fetchErr) {
+        const userCheck = await AuthService.getCurrentUser();
+        if (!userCheck) {
+          await AuthService.requireUserAuth({
+            message: 'Please log in or create an account to access this content.'
+          });
+          return;
+        }
+        throw fetchErr;
+      }
 
       if (currentResource) {
         subjectId = currentResource.subject_id;
@@ -671,10 +709,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
-    // Access Control: Textbooks and PYQ Papers are publicly accessible without login.
-    // Notes, Short Notes, Chapter-wise PYQs, and PYQ Solutions require student authentication.
+    // Access Control: Only Textbooks are publicly accessible without login.
+    // Notes, Short Notes, PYQs, Chapter-wise PYQs, and PYQ Solutions require student authentication.
     const effectiveType = currentResource?.type || contentType;
-    const isPublic = effectiveType === 'textbook' || effectiveType === 'pyq';
+    const isPublic = effectiveType === 'textbook';
 
     if (!isPublic) {
       const isAuthed = await AuthService.requireUserAuth({
@@ -787,15 +825,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
           const isActive = currentChapter && chapter.id === currentChapter.id;
           const chapterUrl =
-            `viewer.html?subjectId=${subjectId}&chapterId=${chapter.id}&type=${contentType}`;
+            `viewer.html?subjectId=${encodeURIComponent(subjectId)}&chapterId=${encodeURIComponent(chapter.id)}&type=${encodeURIComponent(contentType)}`;
 
           return `
             <a href="${chapterUrl}" class="sidebar-chapter-item ${isActive ? 'active' : ''}">
               <span style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font-size:.75rem;font-weight:700;background:${isActive ? 'var(--primary-600)' : 'var(--bg-surface-muted)'};color:${isActive ? '#fff' : 'var(--text-secondary)'};">
-                ${isCompleted ? '✓' : chapter.chapter_number}
+                ${isCompleted ? '✓' : UI.escapeHtml(chapter.chapter_number)}
               </span>
               <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                ${chapter.title}
+                ${UI.escapeHtml(chapter.title)}
               </span>
             </a>
           `;
@@ -844,16 +882,29 @@ document.addEventListener('DOMContentLoaded', async () => {
         formattedContentArea.classList.add('hidden');
       }
 
-      // Setup Download button in header
+      // Setup Download button in header using authenticated/short-lived signed download
       const downloadBtn = document.getElementById('download-resource-btn');
-      const activeFileUrl = currentResource.file_url || currentResource.external_url;
-      if (downloadBtn && activeFileUrl && currentResource.allow_download !== false) {
+      const hasDownloadableSource = Boolean(
+        currentResource.file_url ||
+        currentResource.external_url ||
+        (currentResource.storage_bucket && currentResource.storage_path)
+      );
+      if (downloadBtn && hasDownloadableSource && currentResource.allow_download !== false) {
         downloadBtn.classList.remove('hidden');
-        downloadBtn.href = activeFileUrl;
-        downloadBtn.setAttribute('download', `${currentResource.title || 'study-material'}.pdf`);
-        downloadBtn.target = '_blank';
+        downloadBtn.href = '#';
+        downloadBtn.removeAttribute('download');
+        downloadBtn.removeAttribute('target');
         downloadBtn.rel = 'noopener noreferrer';
+        downloadBtn.onclick = async (e) => {
+          e.preventDefault();
+          try {
+            await StorageService.downloadResourcePdf(currentResource);
+          } catch (dlErr) {
+            UI.showToast('Download failed: ' + (dlErr.message || 'Unable to fetch file'), 'error');
+          }
+        };
       } else if (downloadBtn) {
+        downloadBtn.onclick = null;
         downloadBtn.classList.add('hidden');
       }
 
@@ -875,11 +926,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           </h2>
           <p class="text-muted" style="max-width:500px;margin:0 auto 1.5rem;">
             Our subject experts are reviewing the latest verified notes and
-            PYQ solutions for Chapter ${currentChapter.chapter_number}
-            (${currentChapter.title}).
+            PYQ solutions for Chapter ${UI.escapeHtml(currentChapter.chapter_number)}
+            (${UI.escapeHtml(currentChapter.title)}).
           </p>
           <a href="textbooks.html" class="btn btn-primary">
-            <span>Read Textbook for Chapter ${currentChapter.chapter_number}</span>
+            <span>Read Textbook for Chapter ${UI.escapeHtml(currentChapter.chapter_number)}</span>
           </a>
         </div>
       `;
@@ -947,21 +998,26 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (isBookmarked) bookmarkBtn.classList.add('btn-primary');
 
       bookmarkBtn.onclick = async () => {
-        const added = await DbService.toggleBookmark(
-          currentUser.id,
-          currentResource.id
-        );
+        try {
+          const added = await DbService.toggleBookmark(
+            currentUser.id,
+            currentResource.id
+          );
 
-        if (bookmarkLabel) {
-          bookmarkLabel.textContent = added ? 'Bookmarked' : 'Bookmark';
+          if (bookmarkLabel) {
+            bookmarkLabel.textContent = added ? 'Bookmarked' : 'Bookmark';
+          }
+
+          bookmarkBtn.classList.toggle('btn-primary', added);
+
+          UI.showToast(
+            added ? 'Added to your bookmarks!' : 'Removed from bookmarks',
+            added ? 'success' : 'info'
+          );
+        } catch (err) {
+          console.error('Bookmark error:', err);
+          UI.showToast('Could not update bookmark: ' + (err.message || 'Please try again.'), 'error');
         }
-
-        bookmarkBtn.classList.toggle('btn-primary', added);
-
-        UI.showToast(
-          added ? 'Added to your bookmarks!' : 'Removed from bookmarks',
-          'info'
-        );
       };
     } else if (bookmarkBtn) {
       bookmarkBtn.onclick = () => {
@@ -1024,7 +1080,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (formattedContentArea) {
       formattedContentArea.innerHTML =
-        `<div class="form-error">Could not display study content: ${error.message}</div>`;
+        `<div class="form-error">Could not display study content: ${UI.escapeHtml(error.message)}</div>`;
     }
   }
 });
+

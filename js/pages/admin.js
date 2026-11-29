@@ -1,12 +1,121 @@
 /**
  * BoardsBuddy - Complete Private Admin Panel Controller
- * Handles Overview, Boards, Subjects, Chapters, Content Manager, File Uploads, and Live Preview.
+ * Handles Overview, Boards & Classes, Subjects, Chapters, Content Manager,
+ * Quiz Management (with CSV/JSON Bulk Upload), File Uploads, and Live Preview.
  */
 
 const Admin = (function () {
   let currentTab = 'overview';
+  let cachedBoards = [];
+  let cachedClasses = [];
   let cachedSubjects = [];
   let cachedChapters = [];
+  let cachedQuizQuestions = [];
+  let cachedContactMessages = [];
+  let activeContactMsgId = null;
+  let bulkParsedValidRows = [];
+  let bulkResourceQueue = [];
+
+  const ADMIN_RES_CTX_KEY = 'boardsbuddy_admin_last_res_ctx';
+
+  function getStorageFolderForType(type) {
+    const map = {
+      textbook: 'textbooks',
+      pyq: 'pyqs',
+      notes: 'notes',
+      short_notes: 'short-notes',
+      chapterwise_pyq: 'chapterwise-pyqs',
+      pyq_solution: 'pyq-solutions'
+    };
+    return map[type] || 'uploads';
+  }
+
+  function saveLastResourceContext({ boardId, classId, subjectId, type }) {
+    try {
+      localStorage.setItem(ADMIN_RES_CTX_KEY, JSON.stringify({ boardId, classId, subjectId, type }));
+    } catch (_) {}
+  }
+
+  function applyStickyResourceContext(boardSel, classSel, subjectSel, typeSel, chapterSel = null, chapterOptionalLabel = null) {
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(ADMIN_RES_CTX_KEY) || '{}');
+    } catch (_) {}
+
+    const filterBoard = document.getElementById('admin-content-board-filter')?.value;
+    const filterClass = document.getElementById('admin-content-class-filter')?.value;
+    const filterSubject = document.getElementById('admin-content-subject-filter')?.value;
+    const filterType = document.getElementById('admin-content-type-filter')?.value;
+
+    const firstActiveBoard = cachedBoards.find(b => b.is_active !== false) || cachedBoards[0];
+    const targetBoard = filterBoard || saved.boardId || firstActiveBoard?.id || '';
+    if (boardSel && targetBoard && cachedBoards.some(b => b.id === targetBoard)) {
+      boardSel.value = targetBoard;
+    }
+
+    syncCascadeSelects({ boardSel, classSel, subjectSel, chapterSel, isFilter: false, chapterOptionalLabel });
+
+    const targetClass = filterClass || saved.classId;
+    if (classSel && targetClass && Array.from(classSel.options).some(o => o.value === targetClass)) {
+      classSel.value = targetClass;
+      syncCascadeSelects({ boardSel, classSel, subjectSel, chapterSel, isFilter: false, chapterOptionalLabel });
+    } else if (classSel && !classSel.value) {
+      const firstActiveCls = cachedClasses.find(c => c.board_id === boardSel?.value && c.is_active !== false);
+      if (firstActiveCls) {
+        classSel.value = firstActiveCls.id;
+        syncCascadeSelects({ boardSel, classSel, subjectSel, chapterSel, isFilter: false, chapterOptionalLabel });
+      }
+    }
+
+    const targetSubject = filterSubject || saved.subjectId;
+    if (subjectSel && targetSubject && Array.from(subjectSel.options).some(o => o.value === targetSubject)) {
+      subjectSel.value = targetSubject;
+      syncCascadeSelects({ boardSel, classSel, subjectSel, chapterSel, isFilter: false, chapterOptionalLabel });
+    }
+
+    const targetType = filterType || saved.type;
+    if (typeSel && targetType && Array.from(typeSel.options).some(o => o.value === targetType)) {
+      typeSel.value = targetType;
+    }
+  }
+
+  function parsePdfFilenameMetadata(filename, subjectId) {
+    const base = String(filename || '').replace(/\.pdf$/i, '').trim();
+    const subjectChapters = cachedChapters.filter(ch => ch.subject_id === subjectId);
+
+    // Detect chapter number from patterns like ch1, ch_02, chapter-3, or leading 01_
+    let matchedChapter = null;
+    const chMatch = base.match(/(?:^|[\s._-])(?:ch(?:apter)?[\s._-]*)(\d{1,2})(?=[\s._-]|$)/i) || base.match(/^(\d{1,2})[\s._-]+/);
+    if (chMatch) {
+      const num = parseInt(chMatch[1], 10);
+      matchedChapter = subjectChapters.find(ch => ch.chapter_number === num) || null;
+    }
+
+    // Fallback: match chapter title words if chapter number wasn't explicit
+    if (!matchedChapter && subjectChapters.length) {
+      const normalizedFile = base.toLowerCase().replace(/[_-]+/g, ' ');
+      matchedChapter = subjectChapters.find(ch => normalizedFile.includes(ch.title.toLowerCase())) || null;
+    }
+
+    // Detect exam year (2015..2030)
+    let year = '';
+    const yearMatch = base.match(/\b(201\d|202\d|2030)\b/);
+    if (yearMatch) {
+      year = parseInt(yearMatch[1], 10);
+    }
+
+    // Clean human-friendly title
+    const cleanTitle = base
+      .replace(/[_-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() || 'Untitled PDF Resource';
+
+    return {
+      title: cleanTitle,
+      chapterId: matchedChapter ? matchedChapter.id : '',
+      year
+    };
+  }
 
   // DOM Elements
   const navItems = document.querySelectorAll('.admin-nav-item');
@@ -15,14 +124,12 @@ const Admin = (function () {
   const userEmailSpan = document.getElementById('admin-user-email');
 
   async function init() {
-    // 1. Strict Security Check
     const isAuthorized = await AuthService.requireAdminAuth('login.html');
     if (!isAuthorized) return;
 
     const user = await AuthService.getCurrentUser();
     if (userEmailSpan) userEmailSpan.textContent = user.email || 'Admin User';
 
-    // 2. Setup Nav Tabs
     navItems.forEach(item => {
       item.addEventListener('click', () => {
         const tab = item.getAttribute('data-tab');
@@ -30,18 +137,15 @@ const Admin = (function () {
       });
     });
 
-    // 3. Setup Mobile Drawer
     document.getElementById('admin-menu-toggle')?.addEventListener('click', () => {
       document.getElementById('admin-sidebar').classList.toggle('open');
     });
 
-    // 4. Logout
     document.getElementById('admin-logout-btn')?.addEventListener('click', () => {
       AuthService.signOut();
     });
 
-    // Load initial data
-    await refreshSubjectCaches();
+    await refreshHierarchyCaches();
     await loadOverview();
     setupModalsAndEvents();
   }
@@ -53,48 +157,212 @@ const Admin = (function () {
 
     const titles = {
       overview: 'Overview Dashboard',
-      boards: 'Manage Curriculum Boards & Classes',
+      boards: 'Manage Education Boards & Classes',
       subjects: 'Manage Subjects',
       chapters: 'Manage Chapters',
       content: 'Content Manager',
+      quiz: 'Quiz Question Bank Management',
+      messages: 'Student Messages & Support Inbox',
       uploads: 'Upload Manager (Storage)',
       preview: 'Student Viewer Simulator'
     };
     if (pageTitle) pageTitle.textContent = titles[tabKey] || 'Admin Portal';
 
-    // Refresh tab content
     if (tabKey === 'overview') loadOverview();
-    if (tabKey === 'boards') loadBoards();
+    if (tabKey === 'boards') loadBoardsAndClasses();
     if (tabKey === 'subjects') loadSubjects();
     if (tabKey === 'chapters') loadChapters();
     if (tabKey === 'content') loadContent();
+    if (tabKey === 'quiz') loadQuizQuestions();
+    if (tabKey === 'messages') loadContactMessages();
     if (tabKey === 'preview') updatePreview();
   }
 
-  async function refreshSubjectCaches() {
-    cachedSubjects = await DbService.getSubjects();
-    populateSubjectSelects();
+  /* ==========================================================================
+     Hierarchy Caches & Shared Cascading Dropdown Helpers
+     ========================================================================== */
+  async function refreshHierarchyCaches() {
+    const [boards, classes, subjects, chapters] = await Promise.all([
+      DbService.getBoards({ activeOnly: false }),
+      DbService.getClasses(null, { activeOnly: false }),
+      DbService.getSubjects(null, null, { activeOnly: false }),
+      DbService.getChapters(null, { activeOnly: false })
+    ]);
+    cachedBoards = boards || [];
+    cachedClasses = classes || [];
+    cachedSubjects = subjects || [];
+    cachedChapters = chapters || [];
+
+    syncAllCurriculumFilters();
   }
 
-  function populateSubjectSelects() {
-    const selects = [
-      document.getElementById('admin-chapter-subject-filter'),
-      document.getElementById('admin-content-subject-filter'),
-      document.getElementById('res-subject-select'),
-      document.getElementById('chap-subject-select')
-    ];
-
-    selects.forEach(sel => {
-      if (!sel) return;
-      const isFilter = sel.id.includes('filter');
-      sel.innerHTML = isFilter ? '<option value="">All Subjects</option>' : '';
-      cachedSubjects.forEach(s => {
-        const opt = document.createElement('option');
-        opt.value = s.id;
-        opt.textContent = s.name;
-        sel.appendChild(opt);
-      });
+  function fillSelect(selectEl, items, { placeholder = null, labelFn = i => i.name, valueFn = i => i.id, preserveValue = true } = {}) {
+    if (!selectEl) return;
+    const prev = preserveValue ? selectEl.value : '';
+    selectEl.innerHTML = '';
+    if (placeholder !== null) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = placeholder;
+      selectEl.appendChild(opt);
+    }
+    items.forEach(item => {
+      const opt = document.createElement('option');
+      opt.value = valueFn(item);
+      opt.textContent = labelFn(item);
+      selectEl.appendChild(opt);
     });
+    if (preserveValue && prev && Array.from(selectEl.options).some(o => o.value === prev)) {
+      selectEl.value = prev;
+    }
+  }
+
+  function syncCascadeSelects({ boardSel, classSel, subjectSel, chapterSel, isFilter = true, chapterOptionalLabel = null }) {
+    if (boardSel) {
+      fillSelect(boardSel, cachedBoards, {
+        placeholder: isFilter ? 'All Boards' : '-- Select Board --',
+        labelFn: b => b.is_active === false ? `${b.name} (${b.code}) [Inactive]` : `${b.name} (${b.code})`
+      });
+      if (!isFilter && !boardSel.value && cachedBoards.length > 0) {
+        boardSel.value = cachedBoards[0].id;
+      }
+    }
+
+    const selectedBoardId = boardSel?.value || null;
+    const filteredClasses = selectedBoardId
+      ? cachedClasses.filter(c => c.board_id === selectedBoardId)
+      : cachedClasses;
+
+    if (classSel) {
+      fillSelect(classSel, filteredClasses, {
+        placeholder: isFilter ? 'All Classes' : '-- Select Class --',
+        labelFn: c => c.is_active === false ? `${c.name} [Inactive]` : c.name
+      });
+      if (!isFilter && !classSel.value && filteredClasses.length > 0) {
+        classSel.value = filteredClasses[0].id;
+      }
+    }
+
+    const selectedClassId = classSel?.value || null;
+    const filteredSubjects = cachedSubjects.filter(s => {
+      if (selectedBoardId && s.board_id !== selectedBoardId) return false;
+      if (selectedClassId && s.class_id !== selectedClassId) return false;
+      return true;
+    });
+
+    if (subjectSel) {
+      fillSelect(subjectSel, filteredSubjects, {
+        placeholder: isFilter ? 'All Subjects' : (filteredSubjects.length ? '-- Select Subject --' : 'No subjects in class'),
+        labelFn: s => s.name
+      });
+      if (!isFilter && !subjectSel.value && filteredSubjects.length > 0) {
+        subjectSel.value = filteredSubjects[0].id;
+      }
+    }
+
+    const selectedSubjectId = subjectSel?.value || null;
+    const filteredChapters = selectedSubjectId
+      ? cachedChapters.filter(ch => ch.subject_id === selectedSubjectId)
+      : (isFilter ? [] : []);
+
+    if (chapterSel) {
+      fillSelect(chapterSel, filteredChapters, {
+        placeholder: chapterOptionalLabel || (isFilter ? 'All Chapters' : '-- Select Chapter --'),
+        labelFn: ch => `Ch ${ch.chapter_number}: ${ch.title}`
+      });
+    }
+  }
+
+  function syncAllCurriculumFilters() {
+    // Classes tab board filter + modal
+    fillSelect(document.getElementById('admin-class-board-filter'), cachedBoards, { placeholder: 'All Education Boards' });
+    fillSelect(document.getElementById('class-board-select'), cachedBoards, {
+      placeholder: null,
+      labelFn: b => `${b.name} (${b.code})`
+    });
+
+    // Subjects tab filter + modal
+    syncCascadeSelects({
+      boardSel: document.getElementById('admin-subject-board-filter'),
+      classSel: document.getElementById('admin-subject-class-filter'),
+      isFilter: true
+    });
+    syncCascadeSelects({
+      boardSel: document.getElementById('sub-board-select'),
+      classSel: document.getElementById('sub-class-select'),
+      isFilter: false
+    });
+
+    // Chapters tab filter + modal
+    syncCascadeSelects({
+      boardSel: document.getElementById('admin-chapter-board-filter'),
+      classSel: document.getElementById('admin-chapter-class-filter'),
+      subjectSel: document.getElementById('admin-chapter-subject-filter'),
+      isFilter: true
+    });
+    syncCascadeSelects({
+      boardSel: document.getElementById('chap-board-select'),
+      classSel: document.getElementById('chap-class-select'),
+      subjectSel: document.getElementById('chap-subject-select'),
+      isFilter: false
+    });
+
+    // Content tab filter + modal
+    syncCascadeSelects({
+      boardSel: document.getElementById('admin-content-board-filter'),
+      classSel: document.getElementById('admin-content-class-filter'),
+      subjectSel: document.getElementById('admin-content-subject-filter'),
+      isFilter: true
+    });
+    syncCascadeSelects({
+      boardSel: document.getElementById('res-board-select'),
+      classSel: document.getElementById('res-class-select'),
+      subjectSel: document.getElementById('res-subject-select'),
+      chapterSel: document.getElementById('res-chapter-select'),
+      isFilter: false,
+      chapterOptionalLabel: '-- General / No Chapter --'
+    });
+
+    // Quiz tab filter + question modal + bulk modal
+    syncCascadeSelects({
+      boardSel: document.getElementById('admin-quiz-board-filter'),
+      classSel: document.getElementById('admin-quiz-class-filter'),
+      subjectSel: document.getElementById('admin-quiz-subject-filter'),
+      chapterSel: document.getElementById('admin-quiz-chapter-filter'),
+      isFilter: true
+    });
+    syncCascadeSelects({
+      boardSel: document.getElementById('qq-board-select'),
+      classSel: document.getElementById('qq-class-select'),
+      subjectSel: document.getElementById('qq-subject-select'),
+      chapterSel: document.getElementById('qq-chapter-select'),
+      isFilter: false
+    });
+    syncCascadeSelects({
+      boardSel: document.getElementById('bulk-board-select'),
+      classSel: document.getElementById('bulk-class-select'),
+      subjectSel: document.getElementById('bulk-subject-select'),
+      chapterSel: document.getElementById('bulk-chapter-select'),
+      isFilter: false,
+      chapterOptionalLabel: '-- From File / Auto --'
+    });
+    syncCascadeSelects({
+      boardSel: document.getElementById('bulk-res-board-select'),
+      classSel: document.getElementById('bulk-res-class-select'),
+      subjectSel: document.getElementById('bulk-res-subject-select'),
+      isFilter: false
+    });
+  }
+
+  function updateMessageBadgeCount(newCount) {
+    const num = Number(newCount) || 0;
+    const statEl = document.getElementById('stat-new-messages');
+    const navBadge = document.getElementById('admin-nav-msg-badge');
+    if (statEl) statEl.textContent = num;
+    if (navBadge) {
+      navBadge.textContent = num;
+      navBadge.classList.toggle('hidden', num <= 0);
+    }
   }
 
   /* ==========================================================================
@@ -107,8 +375,8 @@ const Admin = (function () {
       document.getElementById('stat-total-chapters').textContent = stats.totalChapters;
       document.getElementById('stat-total-resources').textContent = stats.totalResources;
       document.getElementById('stat-published-drafts').textContent = `${stats.publishedResources} / ${stats.draftResources}`;
+      updateMessageBadgeCount(stats.newMessagesCount || 0);
 
-      // Recent Materials Table
       const recent = await DbService.getResources({ onlyPublished: false });
       const recentTable = document.getElementById('overview-recent-table-body');
       const recentSlice = recent.slice(0, 6);
@@ -120,9 +388,9 @@ const Admin = (function () {
 
       recentTable.innerHTML = recentSlice.map(r => `
         <tr>
-          <td style="font-weight: 600;">${r.title}</td>
-          <td><span class="badge badge-primary">${r.type.toUpperCase()}</span></td>
-          <td>${r.subjects?.name || 'Class 10'}</td>
+          <td style="font-weight: 600;">${UI.escapeHtml(r.title)}</td>
+          <td><span class="badge badge-primary">${UI.escapeHtml(r.type.toUpperCase())}</span></td>
+          <td>${UI.escapeHtml(r.subjects?.name || 'Subject')}</td>
           <td>
             <span class="badge ${r.is_published ? 'badge-success' : 'badge-warning'}">
               ${r.is_published ? 'Published' : 'Draft'}
@@ -131,113 +399,244 @@ const Admin = (function () {
           <td style="font-size: 0.8rem; color: var(--text-muted);">${new Date(r.created_at).toLocaleDateString()}</td>
         </tr>
       `).join('');
-
     } catch (e) {
       console.error('Failed to load overview:', e);
     }
   }
 
   /* ==========================================================================
-     Tab 2: Boards & Classes
+     Tab 2: Boards & Classes Management
      ========================================================================== */
-  async function loadBoards() {
-    const tableBody = document.getElementById('boards-table-body');
-    const boards = await DbService.getBoards();
+  async function loadBoardsAndClasses() {
+    await refreshHierarchyCaches();
+    renderBoardsTable();
+    renderClassesTable();
+  }
 
-    tableBody.innerHTML = boards.map(b => `
-      <tr>
-        <td style="font-weight: 600;">${b.name}</td>
-        <td><code>${b.code}</code></td>
-        <td>Class 10 (SSC)</td>
-        <td>
-          <span class="badge ${b.is_active ? 'badge-success' : 'badge-warning'}">
-            ${b.is_active ? 'Active & Published' : 'Upcoming'}
-          </span>
-        </td>
-        <td>
-          <button class="btn btn-sm btn-ghost" onclick="UI.showToast('Board settings are configured in schema.', 'info')">
-            Configure
-          </button>
-        </td>
-      </tr>
-    `).join('');
+  function renderBoardsTable() {
+    const tableBody = document.getElementById('boards-table-body');
+    if (!cachedBoards.length) {
+      tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted">No education boards configured yet. Click "+ Add Education Board" to create one.</td></tr>`;
+      return;
+    }
+
+    tableBody.innerHTML = cachedBoards.map(b => {
+      const boardClasses = cachedClasses.filter(c => c.board_id === b.id);
+      const activeCount = boardClasses.filter(c => c.is_active !== false).length;
+      const classesSummary = boardClasses.length
+        ? boardClasses.map(c => `<span class="badge ${c.is_active !== false ? 'badge-secondary' : 'badge-warning'}" style="margin-right: 0.25rem; margin-bottom: 0.2rem;">${UI.escapeHtml(c.name)}</span>`).join('')
+        : '<span class="text-muted" style="font-size:0.82rem;">No classes yet</span>';
+
+      return `
+        <tr>
+          <td style="font-weight: 600;">${UI.escapeHtml(b.name)}</td>
+          <td><code>${UI.escapeHtml(b.code)}</code></td>
+          <td style="font-size: 0.82rem; color: var(--text-secondary); max-width: 240px;">${UI.escapeHtml(b.description || '—')}</td>
+          <td>
+            <div>${classesSummary}</div>
+            <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">${activeCount} active / ${boardClasses.length} total</div>
+          </td>
+          <td>
+            <span class="badge ${b.is_active !== false ? 'badge-success' : 'badge-warning'}">
+              ${b.is_active !== false ? 'Active' : 'Inactive'}
+            </span>
+          </td>
+          <td>
+            <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
+              <button class="btn btn-sm btn-outline" onclick="Admin.filterClassesByBoard('${b.id}')">Classes</button>
+              <button class="btn btn-sm btn-ghost" onclick="Admin.toggleBoardActive('${b.id}', ${b.is_active === false})">
+                ${b.is_active !== false ? 'Deactivate' : 'Activate'}
+              </button>
+              <button class="btn btn-sm btn-secondary" onclick="Admin.editBoard('${b.id}')">Edit</button>
+              <button class="btn btn-sm btn-danger" onclick="Admin.deleteBoard('${b.id}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function renderClassesTable() {
+    const tableBody = document.getElementById('classes-table-body');
+    const boardFilter = document.getElementById('admin-class-board-filter')?.value || '';
+    const list = boardFilter ? cachedClasses.filter(c => c.board_id === boardFilter) : cachedClasses;
+
+    if (!list.length) {
+      tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted">No classes found for the selected education board.</td></tr>`;
+      return;
+    }
+
+    tableBody.innerHTML = list.map(c => {
+      const board = cachedBoards.find(b => b.id === c.board_id);
+      const classSubjects = cachedSubjects.filter(s => s.class_id === c.id);
+
+      return `
+        <tr>
+          <td style="font-weight: 600;">${UI.escapeHtml(c.name)}</td>
+          <td><code>${UI.escapeHtml(c.code)}</code></td>
+          <td>${UI.escapeHtml(board?.name || c.boards?.name || '—')}</td>
+          <td>
+            <span class="badge badge-primary">${classSubjects.length} Subject${classSubjects.length === 1 ? '' : 's'}</span>
+          </td>
+          <td>
+            <span class="badge ${c.is_active !== false ? 'badge-success' : 'badge-warning'}">
+              ${c.is_active !== false ? 'Active' : 'Inactive'}
+            </span>
+          </td>
+          <td>
+            <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
+              <button class="btn btn-sm btn-outline" onclick="Admin.viewSubjectsForClass('${c.board_id}', '${c.id}')">View Subjects</button>
+              <button class="btn btn-sm btn-ghost" onclick="Admin.toggleClassActive('${c.id}', ${c.is_active === false})">
+                ${c.is_active !== false ? 'Deactivate' : 'Activate'}
+              </button>
+              <button class="btn btn-sm btn-secondary" onclick="Admin.editClass('${c.id}')">Edit</button>
+              <button class="btn btn-sm btn-danger" onclick="Admin.deleteClass('${c.id}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function filterClassesByBoard(boardId) {
+    const sel = document.getElementById('admin-class-board-filter');
+    if (sel) sel.value = boardId;
+    renderClassesTable();
+    document.getElementById('classes-table-body')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function viewSubjectsForClass(boardId, classId) {
+    switchTab('subjects');
+    const bSel = document.getElementById('admin-subject-board-filter');
+    const cSel = document.getElementById('admin-subject-class-filter');
+    if (bSel) bSel.value = boardId;
+    syncCascadeSelects({ boardSel: bSel, classSel: cSel, isFilter: true });
+    if (cSel) cSel.value = classId;
+    loadSubjects();
   }
 
   /* ==========================================================================
      Tab 3: Subjects
      ========================================================================== */
   async function loadSubjects() {
-    await refreshSubjectCaches();
-    const tableBody = document.getElementById('subjects-table-body');
+    await refreshHierarchyCaches();
+    const boardId = document.getElementById('admin-subject-board-filter')?.value || '';
+    const classId = document.getElementById('admin-subject-class-filter')?.value || '';
 
-    tableBody.innerHTML = cachedSubjects.map(s => `
-      <tr>
-        <td>${s.display_order || 1}</td>
-        <td style="font-weight: 600;">${s.name}</td>
-        <td><code>${s.code}</code></td>
-        <td>
-          <span style="display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: ${s.color || '#4f46e5'}; vertical-align: middle; margin-right: 6px;"></span>
-          <span>${s.icon || 'book'}</span>
-        </td>
-        <td><span class="badge badge-success">Active</span></td>
-        <td>
-          <div style="display: flex; gap: 0.4rem;">
-            <button class="btn btn-sm btn-secondary" onclick="Admin.editSubject('${s.id}')">Edit</button>
-            <button class="btn btn-sm btn-danger" onclick="Admin.deleteSubject('${s.id}')">Delete</button>
-          </div>
-        </td>
-      </tr>
-    `).join('');
+    const list = cachedSubjects.filter(s => {
+      if (boardId && s.board_id !== boardId) return false;
+      if (classId && s.class_id !== classId) return false;
+      return true;
+    });
+
+    const countBadge = document.getElementById('admin-subjects-count');
+    if (countBadge) countBadge.textContent = `${list.length} Subject${list.length === 1 ? '' : 's'}`;
+
+    const tableBody = document.getElementById('subjects-table-body');
+    if (!list.length) {
+      tableBody.innerHTML = `<tr><td colspan="7" class="text-center text-muted">No subjects found for this board/class filter.</td></tr>`;
+      return;
+    }
+
+    tableBody.innerHTML = list.map(s => {
+      const board = cachedBoards.find(b => b.id === s.board_id);
+      const cls = cachedClasses.find(c => c.id === s.class_id);
+      return `
+        <tr>
+          <td>${s.display_order ?? 0}</td>
+          <td style="font-weight: 600;">${UI.escapeHtml(s.name)}</td>
+          <td><code>${UI.escapeHtml(s.code)}</code></td>
+          <td style="font-size: 0.82rem;">
+            <div><strong>${UI.escapeHtml(board?.code || board?.name || 'Board')}</strong></div>
+            <div class="text-muted">${UI.escapeHtml(cls?.name || 'Class')}</div>
+          </td>
+          <td>
+            <span style="display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: ${UI.escapeHtml(s.color || '#4f46e5')}; vertical-align: middle; margin-right: 6px;"></span>
+            <span>${UI.escapeHtml(s.icon || 'book')}</span>
+          </td>
+          <td>
+            <span class="badge ${s.is_active !== false ? 'badge-success' : 'badge-warning'}">
+              ${s.is_active !== false ? 'Active' : 'Inactive'}
+            </span>
+          </td>
+          <td>
+            <div style="display: flex; gap: 0.4rem;">
+              <button class="btn btn-sm btn-secondary" onclick="Admin.editSubject('${s.id}')">Edit</button>
+              <button class="btn btn-sm btn-danger" onclick="Admin.deleteSubject('${s.id}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
   }
 
   /* ==========================================================================
      Tab 4: Chapters
      ========================================================================== */
   async function loadChapters() {
-    const filterSelect = document.getElementById('admin-chapter-subject-filter');
-    const subjectId = filterSelect.value || cachedSubjects[0]?.id;
-    if (filterSelect && !filterSelect.value && subjectId) {
-      filterSelect.value = subjectId;
-    }
-
+    const subjectFilter = document.getElementById('admin-chapter-subject-filter');
+    const subjectId = subjectFilter?.value || null;
     const tableBody = document.getElementById('chapters-table-body');
     const countBadge = document.getElementById('admin-chapters-count');
 
-    cachedChapters = await DbService.getChapters(subjectId);
-    countBadge.textContent = `${cachedChapters.length} Chapters`;
-
-    if (cachedChapters.length === 0) {
-      tableBody.innerHTML = `<tr><td colspan="5" class="text-center text-muted">No chapters found for this subject.</td></tr>`;
+    if (!subjectId) {
+      const boardId = document.getElementById('admin-chapter-board-filter')?.value || '';
+      const classId = document.getElementById('admin-chapter-class-filter')?.value || '';
+      const matchingSubs = cachedSubjects.filter(s => (!boardId || s.board_id === boardId) && (!classId || s.class_id === classId));
+      const subIds = new Set(matchingSubs.map(s => s.id));
+      const chapters = cachedChapters.filter(ch => subIds.has(ch.subject_id));
+      countBadge.textContent = `${chapters.length} Chapters`;
+      renderChapterRows(chapters, tableBody);
       return;
     }
 
-    tableBody.innerHTML = cachedChapters.map(ch => `
-      <tr>
-        <td><span class="chapter-number-badge">Ch ${ch.chapter_number}</span></td>
-        <td style="font-weight: 600;">${ch.title}</td>
-        <td style="font-size: 0.85rem; color: var(--text-secondary); max-width: 320px;">${ch.description || '—'}</td>
-        <td><span class="badge badge-success">Active</span></td>
-        <td>
-          <div style="display: flex; gap: 0.4rem;">
-            <button class="btn btn-sm btn-secondary" onclick="Admin.editChapter('${ch.id}')">Edit</button>
-            <button class="btn btn-sm btn-danger" onclick="Admin.deleteChapter('${ch.id}')">Delete</button>
-          </div>
-        </td>
-      </tr>
-    `).join('');
+    const chapters = await DbService.getChapters(subjectId, { activeOnly: false });
+    countBadge.textContent = `${chapters.length} Chapters`;
+    renderChapterRows(chapters, tableBody);
+  }
+
+  function renderChapterRows(chapters, tableBody) {
+    if (!chapters.length) {
+      tableBody.innerHTML = `<tr><td colspan="5" class="text-center text-muted">No chapters found for this selection.</td></tr>`;
+      return;
+    }
+    tableBody.innerHTML = chapters.map(ch => {
+      const sub = cachedSubjects.find(s => s.id === ch.subject_id);
+      return `
+        <tr>
+          <td><span class="chapter-number-badge">Ch ${ch.chapter_number}</span></td>
+          <td style="font-weight: 600;">
+            <div>${UI.escapeHtml(ch.title)}</div>
+            ${sub ? `<div style="font-size:0.75rem; color: var(--text-muted);">${UI.escapeHtml(sub.name)}</div>` : ''}
+          </td>
+          <td style="font-size: 0.85rem; color: var(--text-secondary); max-width: 320px;">${UI.escapeHtml(ch.description || '—')}</td>
+          <td><span class="badge ${ch.is_active !== false ? 'badge-success' : 'badge-warning'}">${ch.is_active !== false ? 'Active' : 'Inactive'}</span></td>
+          <td>
+            <div style="display: flex; gap: 0.4rem;">
+              <button class="btn btn-sm btn-secondary" onclick="Admin.editChapter('${ch.id}')">Edit</button>
+              <button class="btn btn-sm btn-danger" onclick="Admin.deleteChapter('${ch.id}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
   }
 
   /* ==========================================================================
      Tab 5: Content Manager
      ========================================================================== */
   async function loadContent() {
-    const type = document.getElementById('admin-content-type-filter').value || null;
-    const subjectId = document.getElementById('admin-content-subject-filter').value || null;
+    const boardId = document.getElementById('admin-content-board-filter')?.value || null;
+    const classId = document.getElementById('admin-content-class-filter')?.value || null;
+    const subjectId = document.getElementById('admin-content-subject-filter')?.value || null;
+    const type = document.getElementById('admin-content-type-filter')?.value || null;
     const tableBody = document.getElementById('resources-table-body');
 
     const resources = await DbService.getResources({
-      type: type,
-      subjectId: subjectId,
+      type,
+      boardId,
+      classId,
+      subjectId,
       onlyPublished: false
     });
 
@@ -249,6 +648,8 @@ const Admin = (function () {
     tableBody.innerHTML = resources.map(r => {
       const isExternal = window.StorageService?.isExternalUrl(r.file_url);
       const isStorage = window.StorageService?.isSupabaseStorageUrl(r.file_url);
+      const board = cachedBoards.find(b => b.id === r.board_id);
+      const cls = cachedClasses.find(c => c.id === r.class_id);
 
       let storageBadge = '';
       if (isStorage) {
@@ -258,42 +659,420 @@ const Admin = (function () {
       }
 
       return `
-      <tr>
-        <td style="font-weight: 600;">
-          <div>${r.title}</div>
-          ${r.year ? `<span style="font-size: 0.75rem; color: var(--text-muted);">Year: ${r.year}</span>` : ''}
-          ${r.marks ? `<span style="font-size: 0.75rem; color: var(--text-muted); margin-left: 0.5rem;">Marks: ${r.marks}</span>` : ''}
-          ${storageBadge ? `<div>${storageBadge}</div>` : ''}
-        </td>
-        <td><span class="badge badge-primary">${r.type.toUpperCase().replace('_', ' ')}</span></td>
-        <td>${r.subjects?.name || 'Class 10'}</td>
-        <td>${r.chapters ? `Ch ${r.chapters.chapter_number}` : '—'}</td>
-        <td>
-          <span class="badge ${r.is_published ? 'badge-success' : 'badge-warning'}">
-            ${r.is_published ? 'Published' : 'Draft'}
-          </span>
-        </td>
-        <td>
-          <div style="display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap;">
-            ${isExternal ? `
-              <button class="btn btn-sm btn-primary" onclick="Admin.uploadPdfForResource('${r.id}')" title="Upload local PDF to Supabase Storage to fix CORS">
-                Upload to Storage
+        <tr>
+          <td style="font-weight: 600;">
+            <div>${UI.escapeHtml(r.title)}</div>
+            ${r.year ? `<span style="font-size: 0.75rem; color: var(--text-muted);">Year: ${r.year}</span>` : ''}
+            ${r.marks ? `<span style="font-size: 0.75rem; color: var(--text-muted); margin-left: 0.5rem;">Marks: ${r.marks}</span>` : ''}
+            ${storageBadge ? `<div>${storageBadge}</div>` : ''}
+          </td>
+          <td><span class="badge badge-primary">${UI.escapeHtml(r.type.toUpperCase().replace('_', ' '))}</span></td>
+          <td style="font-size: 0.82rem;">
+            <div style="font-weight: 600;">${UI.escapeHtml(r.subjects?.name || 'Subject')}</div>
+            <div class="text-muted">${UI.escapeHtml(board?.code || '')} ${cls ? '• ' + UI.escapeHtml(cls.name) : ''}</div>
+          </td>
+          <td>${r.chapters ? `Ch ${r.chapters.chapter_number}` : '—'}</td>
+          <td>
+            <span class="badge ${r.is_published ? 'badge-success' : 'badge-warning'}">
+              ${r.is_published ? 'Published' : 'Draft'}
+            </span>
+          </td>
+          <td>
+            <div style="display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap;">
+              ${isExternal ? `
+                <button class="btn btn-sm btn-primary" onclick="Admin.uploadPdfForResource('${r.id}')" title="Upload local PDF to Supabase Storage to fix CORS">
+                  Upload to Storage
+                </button>
+              ` : ''}
+              <button class="btn btn-sm ${r.is_published ? 'btn-ghost' : 'btn-outline'}" onclick="Admin.togglePublish('${r.id}', ${!r.is_published})">
+                ${r.is_published ? 'Unpublish' : 'Publish'}
               </button>
-            ` : ''}
-            <button class="btn btn-sm ${r.is_published ? 'btn-ghost' : 'btn-outline'}" onclick="Admin.togglePublish('${r.id}', ${!r.is_published})">
-              ${r.is_published ? 'Unpublish' : 'Publish'}
-            </button>
-            <button class="btn btn-sm btn-secondary" onclick="Admin.editResource('${r.id}')">Edit</button>
-            <button class="btn btn-sm btn-danger" onclick="Admin.deleteResource('${r.id}')">Delete</button>
-          </div>
-        </td>
-      </tr>
+              <button class="btn btn-sm btn-secondary" onclick="Admin.editResource('${r.id}')">Edit</button>
+              <button class="btn btn-sm btn-danger" onclick="Admin.deleteResource('${r.id}')">Delete</button>
+            </div>
+          </td>
+        </tr>
       `;
     }).join('');
   }
 
   /* ==========================================================================
-     Tab 6: Upload Manager (Storage)
+     Tab 6: Quiz Question Bank Management
+     ========================================================================== */
+  async function loadQuizQuestions() {
+    const tableBody = document.getElementById('quiz-questions-table-body');
+    const countBadge = document.getElementById('admin-quiz-count-badge');
+
+    const filters = {
+      boardId: document.getElementById('admin-quiz-board-filter')?.value || null,
+      classId: document.getElementById('admin-quiz-class-filter')?.value || null,
+      subjectId: document.getElementById('admin-quiz-subject-filter')?.value || null,
+      chapterId: document.getElementById('admin-quiz-chapter-filter')?.value || null,
+      difficulty: document.getElementById('admin-quiz-difficulty-filter')?.value || null,
+      status: document.getElementById('admin-quiz-status-filter')?.value || null,
+      search: document.getElementById('admin-quiz-search-input')?.value || ''
+    };
+
+    try {
+      cachedQuizQuestions = await DbService.getQuizQuestions(filters);
+      if (countBadge) {
+        const pubCount = cachedQuizQuestions.filter(q => q.status === 'published').length;
+        countBadge.textContent = `${cachedQuizQuestions.length} Question${cachedQuizQuestions.length === 1 ? '' : 's'} (${pubCount} Published)`;
+      }
+
+      if (!cachedQuizQuestions.length) {
+        tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted" style="padding: 2rem;">No quiz questions match these filters. Add a question or bulk upload CSV/JSON!</td></tr>`;
+        return;
+      }
+
+      tableBody.innerHTML = cachedQuizQuestions.map(q => {
+        const board = q.boards || cachedBoards.find(b => b.id === q.board_id);
+        const cls = q.classes || cachedClasses.find(c => c.id === q.class_id);
+        const sub = q.subjects || cachedSubjects.find(s => s.id === q.subject_id);
+        const ch = q.chapters || cachedChapters.find(c => c.id === q.chapter_id);
+        const diffColors = { easy: 'badge-success', medium: 'badge-warning', hard: 'badge-primary' };
+
+        return `
+          <tr>
+            <td style="max-width: 340px;">
+              <div class="quiz-math-cell" style="font-weight: 600; font-size: 0.88rem; margin-bottom: 0.25rem;">${UI.escapeHtml(q.question_text)}</div>
+              <div style="font-size: 0.76rem; color: var(--text-muted);">
+                A: ${UI.escapeHtml(q.option_a)} | B: ${UI.escapeHtml(q.option_b)} | C: ${UI.escapeHtml(q.option_c)} | D: ${UI.escapeHtml(q.option_d)}
+              </div>
+            </td>
+            <td style="font-size: 0.8rem;">
+              <div style="font-weight: 600;">${UI.escapeHtml(sub?.name || 'Subject')}</div>
+              <div class="text-muted">${ch ? `Ch ${ch.chapter_number}: ${UI.escapeHtml(ch.title)}` : 'Chapter'}</div>
+              <div class="text-muted">${UI.escapeHtml(board?.code || '')} ${cls ? '• ' + UI.escapeHtml(cls.name) : ''}</div>
+            </td>
+            <td><span class="badge ${diffColors[q.difficulty] || 'badge-secondary'}">${UI.escapeHtml(q.difficulty)}</span></td>
+            <td><span class="badge badge-secondary">Option ${UI.escapeHtml(q.correct_option)}</span></td>
+            <td>
+              <span class="badge ${q.status === 'published' ? 'badge-success' : 'badge-warning'}">
+                ${q.status === 'published' ? 'Published' : 'Draft'}
+              </span>
+            </td>
+            <td>
+              <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
+                <button class="btn btn-sm ${q.status === 'published' ? 'btn-ghost' : 'btn-outline'}" onclick="Admin.toggleQuizStatus('${q.id}', '${q.status === 'published' ? 'draft' : 'published'}')">
+                  ${q.status === 'published' ? 'Unpublish' : 'Publish'}
+                </button>
+                <button class="btn btn-sm btn-secondary" onclick="Admin.editQuizQuestion('${q.id}')">Edit</button>
+                <button class="btn btn-sm btn-danger" onclick="Admin.deleteQuizQuestion('${q.id}')">Delete</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      UI.typesetMath(tableBody);
+    } catch (err) {
+      console.error('Failed to load quiz questions:', err);
+      tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted" style="color: var(--danger-500);">Could not load quiz questions: ${UI.escapeHtml(err.message)}. Ensure the quiz database migration has been applied.</td></tr>`;
+    }
+  }
+
+  /* ==========================================================================
+     CSV & JSON Bulk Parser and Validator
+     ========================================================================== */
+  function parseCsvText(text) {
+    const clean = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const rows = [];
+    let currentRow = [];
+    let currentField = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      const next = clean[i + 1];
+
+      if (inQuotes) {
+        if (ch === '"' && next === '"') {
+          currentField += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          currentField += ch;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ',') {
+          currentRow.push(currentField.trim());
+          currentField = '';
+        } else if (ch === '\n') {
+          currentRow.push(currentField.trim());
+          if (currentRow.some(cell => cell !== '')) {
+            rows.push(currentRow);
+          }
+          currentRow = [];
+          currentField = '';
+        } else {
+          currentField += ch;
+        }
+      }
+    }
+
+    if (currentField.length > 0 || currentRow.length > 0) {
+      currentRow.push(currentField.trim());
+      if (currentRow.some(cell => cell !== '')) {
+        rows.push(currentRow);
+      }
+    }
+
+    if (rows.length < 2) return [];
+    const headers = rows[0].map(h => h.toLowerCase().trim().replace(/\s+/g, '_'));
+    return rows.slice(1).map(cols => {
+      const obj = {};
+      headers.forEach((h, idx) => {
+        obj[h] = cols[idx] !== undefined ? cols[idx] : '';
+      });
+      return obj;
+    });
+  }
+
+  function normalizeQuestionKey(chapterId, questionText) {
+    return `${chapterId}::${String(questionText || '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
+  }
+
+  async function processBulkUploadFile(file) {
+    const summaryEl = document.getElementById('bulk-validation-summary');
+    const previewContainer = document.getElementById('bulk-preview-container');
+    const tbody = document.getElementById('bulk-preview-tbody');
+    const importBtn = document.getElementById('bulk-import-submit-btn');
+
+    bulkParsedValidRows = [];
+    importBtn.disabled = true;
+
+    const text = await file.text();
+    let rawRows = [];
+
+    try {
+      if (file.name.toLowerCase().endsWith('.json') || file.type.includes('json')) {
+        const parsed = JSON.parse(text);
+        rawRows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.questions) ? parsed.questions : []);
+      } else {
+        rawRows = parseCsvText(text);
+      }
+    } catch (parseErr) {
+      summaryEl.innerHTML = `<div class="form-error">File parse error: ${UI.escapeHtml(parseErr.message)}</div>`;
+      summaryEl.classList.remove('hidden');
+      previewContainer.classList.add('hidden');
+      return;
+    }
+
+    if (!rawRows.length) {
+      summaryEl.innerHTML = `<div class="form-error">No question rows found in the uploaded file.</div>`;
+      summaryEl.classList.remove('hidden');
+      previewContainer.classList.add('hidden');
+      return;
+    }
+
+    // Fetch existing questions for duplicate detection
+    let existingQuestions = [];
+    try {
+      existingQuestions = await DbService.getQuizQuestions({});
+    } catch (_) {
+      existingQuestions = cachedQuizQuestions || [];
+    }
+    const existingKeys = new Set(existingQuestions.map(q => normalizeQuestionKey(q.chapter_id, q.question_text)));
+    const fileSeenKeys = new Set();
+
+    const defaultBoardId = document.getElementById('bulk-board-select')?.value || '';
+    const defaultClassId = document.getElementById('bulk-class-select')?.value || '';
+    const defaultSubjectId = document.getElementById('bulk-subject-select')?.value || '';
+    const defaultChapterId = document.getElementById('bulk-chapter-select')?.value || '';
+    const publishImmediate = document.getElementById('bulk-publish-checkbox')?.checked === true;
+
+    const previewRows = [];
+
+    rawRows.forEach((row, idx) => {
+      const rowNum = idx + 1;
+      const errors = [];
+
+      const qText = (row.question_text || row.question || '').trim();
+      const optA = (row.option_a || row.a || '').trim();
+      const optB = (row.option_b || row.b || '').trim();
+      const optC = (row.option_c || row.c || '').trim();
+      const optD = (row.option_d || row.d || '').trim();
+      const correct = (row.correct_option || row.correct || row.answer || '').trim().toUpperCase();
+      const diff = (row.difficulty || 'medium').trim().toLowerCase();
+      const explanation = (row.explanation || '').trim();
+
+      if (!qText) errors.push('Missing question_text');
+      if (!optA || !optB || !optC || !optD) errors.push('All 4 options (A-D) are required');
+      if (!['A', 'B', 'C', 'D'].includes(correct)) errors.push(`Invalid correct_option "${correct}" (must be A, B, C, or D)`);
+      if (!['easy', 'medium', 'hard'].includes(diff)) errors.push(`Invalid difficulty "${diff}" (easy/medium/hard)`);
+
+      // Resolve Board
+      let boardObj = null;
+      if (row.board_id) boardObj = cachedBoards.find(b => b.id === row.board_id);
+      else if (row.board_code) boardObj = cachedBoards.find(b => b.code.toUpperCase() === String(row.board_code).trim().toUpperCase());
+      else if (row.board) boardObj = cachedBoards.find(b => b.name.toLowerCase() === String(row.board).trim().toLowerCase() || b.code.toUpperCase() === String(row.board).trim().toUpperCase());
+      else if (defaultBoardId) boardObj = cachedBoards.find(b => b.id === defaultBoardId);
+
+      // Resolve Class
+      let classObj = null;
+      if (row.class_id) classObj = cachedClasses.find(c => c.id === row.class_id);
+      else if (row.class_code && boardObj) classObj = cachedClasses.find(c => c.board_id === boardObj.id && c.code.toUpperCase() === String(row.class_code).trim().toUpperCase());
+      else if (row.class_name && boardObj) classObj = cachedClasses.find(c => c.board_id === boardObj.id && c.name.toLowerCase() === String(row.class_name).trim().toLowerCase());
+      else if (defaultClassId) classObj = cachedClasses.find(c => c.id === defaultClassId);
+
+      // Resolve Subject
+      let subjectObj = null;
+      if (row.subject_id) subjectObj = cachedSubjects.find(s => s.id === row.subject_id);
+      else if (row.subject_code) {
+        subjectObj = cachedSubjects.find(s =>
+          s.code.toUpperCase() === String(row.subject_code).trim().toUpperCase() &&
+          (!classObj || s.class_id === classObj.id)
+        );
+      } else if (row.subject) {
+        subjectObj = cachedSubjects.find(s =>
+          (s.name.toLowerCase() === String(row.subject).trim().toLowerCase() || s.code.toUpperCase() === String(row.subject).trim().toUpperCase()) &&
+          (!classObj || s.class_id === classObj.id)
+        );
+      } else if (defaultSubjectId) {
+        subjectObj = cachedSubjects.find(s => s.id === defaultSubjectId);
+      }
+
+      // Resolve Chapter
+      let chapterObj = null;
+      if (row.chapter_id) chapterObj = cachedChapters.find(ch => ch.id === row.chapter_id);
+      else if (row.chapter_number !== undefined && row.chapter_number !== '' && subjectObj) {
+        const chNum = parseInt(row.chapter_number, 10);
+        chapterObj = cachedChapters.find(ch => ch.subject_id === subjectObj.id && ch.chapter_number === chNum);
+      } else if (row.chapter && subjectObj) {
+        chapterObj = cachedChapters.find(ch => ch.subject_id === subjectObj.id && ch.title.toLowerCase() === String(row.chapter).trim().toLowerCase());
+      } else if (defaultChapterId) {
+        chapterObj = cachedChapters.find(ch => ch.id === defaultChapterId);
+      }
+
+      // Validate parent-child relationships
+      if (!boardObj) errors.push('Board not found');
+      if (!classObj) errors.push('Class not found');
+      else if (boardObj && classObj.board_id !== boardObj.id) errors.push('Class does not belong to Board');
+
+      if (!subjectObj) errors.push('Subject not found');
+      else if (classObj && subjectObj.class_id !== classObj.id) errors.push('Subject does not belong to Class');
+
+      if (!chapterObj) errors.push('Chapter not found');
+      else if (subjectObj && chapterObj.subject_id !== subjectObj.id) errors.push('Chapter does not belong to Subject');
+
+      // Duplicate check
+      if (chapterObj && qText) {
+        const key = normalizeQuestionKey(chapterObj.id, qText);
+        if (existingKeys.has(key)) {
+          errors.push('Duplicate of existing question in chapter');
+        } else if (fileSeenKeys.has(key)) {
+          errors.push('Duplicate within uploaded file');
+        } else {
+          fileSeenKeys.add(key);
+        }
+      }
+
+      const isValid = errors.length === 0;
+      if (isValid) {
+        bulkParsedValidRows.push({
+          board_id: boardObj.id,
+          class_id: classObj.id,
+          subject_id: subjectObj.id,
+          chapter_id: chapterObj.id,
+          question_text: qText,
+          option_a: optA,
+          option_b: optB,
+          option_c: optC,
+          option_d: optD,
+          correct_option: correct,
+          explanation: explanation || null,
+          difficulty: diff,
+          status: publishImmediate ? 'published' : 'draft'
+        });
+      }
+
+      previewRows.push({
+        rowNum,
+        qText: qText || '(Empty)',
+        correct: correct || '—',
+        chapterLabel: chapterObj ? `Ch ${chapterObj.chapter_number}: ${chapterObj.title}` : 'Unresolved',
+        isValid,
+        errors
+      });
+    });
+
+    const invalidCount = previewRows.length - bulkParsedValidRows.length;
+    summaryEl.innerHTML = `
+      <div style="display:flex; gap:0.75rem; flex-wrap:wrap; align-items:center;">
+        <span class="badge badge-primary">Total: ${previewRows.length}</span>
+        <span class="badge badge-success">Valid: ${bulkParsedValidRows.length}</span>
+        ${invalidCount > 0 ? `<span class="badge badge-warning">Skipped / Errors: ${invalidCount}</span>` : ''}
+        <span class="text-muted">Import Status: <strong>${publishImmediate ? 'Published' : 'Draft'}</strong></span>
+      </div>
+    `;
+    summaryEl.classList.remove('hidden');
+
+    tbody.innerHTML = previewRows.map(r => `
+      <tr>
+        <td>#${r.rowNum}</td>
+        <td style="max-width: 280px;">${UI.escapeHtml(r.qText.slice(0, 100))}${r.qText.length > 100 ? '...' : ''}</td>
+        <td><strong>${UI.escapeHtml(r.correct)}</strong></td>
+        <td>${UI.escapeHtml(r.chapterLabel)}</td>
+        <td>
+          ${r.isValid
+            ? '<span class="badge badge-success">Valid</span>'
+            : `<span class="badge badge-warning" style="white-space: normal;">${UI.escapeHtml(r.errors.join('; '))}</span>`}
+        </td>
+      </tr>
+    `).join('');
+
+    previewContainer.classList.remove('hidden');
+    importBtn.disabled = bulkParsedValidRows.length === 0;
+  }
+
+  function downloadSampleTemplate(format) {
+    let content = '';
+    let filename = '';
+    let mime = '';
+
+    if (format === 'json') {
+      filename = 'boardsbuddy-quiz-template.json';
+      mime = 'application/json';
+      content = JSON.stringify([
+        {
+          subject_code: 'MATH1',
+          chapter_number: 1,
+          question_text: 'For simultaneous equations in $x$ and $y$, if $D_x = 49$, $D = 7$, find $x$.',
+          option_a: '7',
+          option_b: '-7',
+          option_c: '9',
+          option_d: '-9',
+          correct_option: 'A',
+          explanation: 'Using Cramer\'s rule, $x = D_x / D = 49 / 7 = 7$.',
+          difficulty: 'easy'
+        }
+      ], null, 2);
+    } else {
+      filename = 'boardsbuddy-quiz-template.csv';
+      mime = 'text/csv;charset=utf-8';
+      content = [
+        'subject_code,chapter_number,question_text,option_a,option_b,option_c,option_d,correct_option,explanation,difficulty',
+        'MATH1,1,"For simultaneous equations in x and y, if Dx = 49 and D = 7, find x.",7,-7,9,-9,A,"By Cramer\'s rule, x = Dx / D = 49 / 7 = 7.",easy'
+      ].join('\n');
+    }
+
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  /* ==========================================================================
+     Tab 7: Upload Manager (Storage)
      ========================================================================== */
   function setupUploadManager() {
     const dropzone = document.getElementById('upload-dropzone');
@@ -304,26 +1083,25 @@ const Admin = (function () {
     const fileNameSpan = document.getElementById('uploading-file-name');
     const uploadsTable = document.getElementById('uploads-table-body');
 
-    // Drag & Drop events
     ['dragenter', 'dragover'].forEach(name => {
-      dropzone.addEventListener(name, (e) => {
+      dropzone?.addEventListener(name, (e) => {
         e.preventDefault();
         dropzone.classList.add('dragover');
       });
     });
     ['dragleave', 'drop'].forEach(name => {
-      dropzone.addEventListener(name, (e) => {
+      dropzone?.addEventListener(name, (e) => {
         e.preventDefault();
         dropzone.classList.remove('dragover');
       });
     });
 
-    dropzone.addEventListener('drop', (e) => {
+    dropzone?.addEventListener('drop', (e) => {
       const files = e.dataTransfer.files;
       if (files.length > 0) handleFileUpload(files[0]);
     });
 
-    fileInput.addEventListener('change', (e) => {
+    fileInput?.addEventListener('change', (e) => {
       if (e.target.files.length > 0) handleFileUpload(e.target.files[0]);
     });
 
@@ -342,40 +1120,38 @@ const Admin = (function () {
 
       try {
         setTimeout(() => { progressPercent.textContent = '75%'; progressFill.style.width = '75%'; }, 300);
-        
         const uploaded = await StorageService.uploadFile(file);
-        
         progressPercent.textContent = '100%';
         progressFill.style.width = '100%';
         UI.showToast(`Uploaded ${file.name} successfully to storage!`, 'success');
 
-        // Add to uploaded table
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td style="font-weight: 600;">${uploaded.name}</td>
-          <td><span class="badge badge-secondary">${file.type || 'PDF'}</span></td>
+          <td style="font-weight: 600;">${UI.escapeHtml(uploaded.fileName || file.name)}</td>
+          <td><span class="badge badge-secondary">${UI.escapeHtml(file.type || 'PDF')}</span></td>
           <td>${(file.size / 1024 / 1024).toFixed(2)} MB</td>
-          <td><code style="font-size: 0.8rem; word-break: break-all;">${uploaded.fullUrl}</code></td>
+          <td><code style="font-size: 0.8rem; word-break: break-all;">${UI.escapeHtml(uploaded.fullUrl || uploaded.storageRef)}</code></td>
           <td>
-            <button class="btn btn-sm btn-primary" onclick="navigator.clipboard.writeText('${uploaded.fullUrl}'); UI.showToast('File URL copied to clipboard!', 'success');">
-              Copy URL
+            <button type="button" class="btn btn-sm btn-primary copy-uploaded-url-btn">
+              Copy Path
             </button>
           </td>
         `;
+        tr.querySelector('.copy-uploaded-url-btn')?.addEventListener('click', () => {
+          navigator.clipboard.writeText(uploaded.fullUrl || uploaded.storageRef || '');
+          UI.showToast('File path copied to clipboard!', 'success');
+        });
 
         if (uploadsTable.querySelector('td[colspan]')) {
           uploadsTable.innerHTML = '';
         }
         uploadsTable.prepend(tr);
-
-        // Pre-fill URL in resource modal
         document.getElementById('res-file-url-input').value = uploaded.fullUrl;
 
         setTimeout(() => {
           progressWrapper.classList.add('hidden');
           progressFill.style.width = '0%';
         }, 1200);
-
       } catch (err) {
         UI.showToast('Upload failed: ' + err.message, 'error');
         progressWrapper.classList.add('hidden');
@@ -383,9 +1159,6 @@ const Admin = (function () {
     }
   }
 
-  /* ==========================================================================
-     Tab 7: Live Preview
-     ========================================================================== */
   function updatePreview() {
     const iframe = document.getElementById('admin-preview-iframe');
     if (iframe) iframe.src = '../pages/viewer.html';
@@ -395,20 +1168,292 @@ const Admin = (function () {
      Modals & Event Handlers
      ========================================================================== */
   function setupModalsAndEvents() {
-    // Subject filter change in chapters tab
+    // Boards & Classes tab events
+    document.getElementById('admin-class-board-filter')?.addEventListener('change', renderClassesTable);
+
+    document.getElementById('add-board-btn')?.addEventListener('click', () => {
+      document.getElementById('board-modal-title').textContent = 'Add Education Board';
+      document.getElementById('board-modal-form').reset();
+      document.getElementById('board-edit-id').value = '';
+      document.getElementById('board-active-checkbox').checked = true;
+      document.getElementById('board-modal').showModal();
+    });
+
+    document.getElementById('board-modal-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('save-board-submit-btn');
+      btn.disabled = true;
+      try {
+        await DbService.saveBoard({
+          id: document.getElementById('board-edit-id').value.trim() || undefined,
+          name: document.getElementById('board-name-input').value,
+          code: document.getElementById('board-code-input').value,
+          description: document.getElementById('board-desc-input').value,
+          is_active: document.getElementById('board-active-checkbox').checked
+        });
+        UI.showToast('Education Board saved successfully!', 'success');
+        document.getElementById('board-modal').close();
+        await loadBoardsAndClasses();
+        await loadOverview();
+      } catch (err) {
+        UI.showToast('Error saving board: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('add-class-btn')?.addEventListener('click', () => {
+      if (!cachedBoards.length) {
+        UI.showToast('Create an Education Board first before adding a Class.', 'warning');
+        return;
+      }
+      document.getElementById('class-modal-title').textContent = 'Add Class';
+      document.getElementById('class-modal-form').reset();
+      document.getElementById('class-edit-id').value = '';
+      document.getElementById('class-active-checkbox').checked = true;
+      const filterBoard = document.getElementById('admin-class-board-filter')?.value;
+      if (filterBoard) document.getElementById('class-board-select').value = filterBoard;
+      document.getElementById('class-modal').showModal();
+    });
+
+    document.getElementById('class-modal-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('save-class-submit-btn');
+      btn.disabled = true;
+      try {
+        await DbService.saveClass({
+          id: document.getElementById('class-edit-id').value.trim() || undefined,
+          board_id: document.getElementById('class-board-select').value,
+          name: document.getElementById('class-name-input').value,
+          code: document.getElementById('class-code-input').value,
+          is_active: document.getElementById('class-active-checkbox').checked
+        });
+        UI.showToast('Class saved successfully!', 'success');
+        document.getElementById('class-modal').close();
+        await loadBoardsAndClasses();
+        await loadOverview();
+      } catch (err) {
+        UI.showToast('Error saving class: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // Subjects tab cascade & modal
+    document.getElementById('admin-subject-board-filter')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('admin-subject-board-filter'),
+        classSel: document.getElementById('admin-subject-class-filter'),
+        isFilter: true
+      });
+      loadSubjects();
+    });
+    document.getElementById('admin-subject-class-filter')?.addEventListener('change', loadSubjects);
+
+    document.getElementById('sub-board-select')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('sub-board-select'),
+        classSel: document.getElementById('sub-class-select'),
+        isFilter: false
+      });
+    });
+
+    document.getElementById('add-subject-btn')?.addEventListener('click', () => {
+      document.getElementById('subject-modal-title').textContent = 'Add New Subject';
+      document.getElementById('subject-modal-form').reset();
+      document.getElementById('sub-edit-id').value = '';
+      document.getElementById('sub-active-checkbox').checked = true;
+      document.getElementById('sub-color-input').value = '#4f46e5';
+
+      const bSel = document.getElementById('sub-board-select');
+      const cSel = document.getElementById('sub-class-select');
+      const filterBoard = document.getElementById('admin-subject-board-filter')?.value;
+      const filterClass = document.getElementById('admin-subject-class-filter')?.value;
+      if (filterBoard) bSel.value = filterBoard;
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, isFilter: false });
+      if (filterClass) cSel.value = filterClass;
+
+      document.getElementById('subject-modal').showModal();
+    });
+
+    document.getElementById('subject-modal-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const editId = document.getElementById('sub-edit-id').value.trim();
+      const boardId = document.getElementById('sub-board-select').value;
+      const classId = document.getElementById('sub-class-select').value;
+      const name = document.getElementById('sub-name-input').value.trim();
+      const code = document.getElementById('sub-code-input').value.trim().toUpperCase();
+      const order = parseInt(document.getElementById('sub-order-input').value || '0', 10);
+      const color = document.getElementById('sub-color-input').value.trim() || '#4f46e5';
+      const desc = document.getElementById('sub-desc-input').value.trim() || null;
+      const isActive = document.getElementById('sub-active-checkbox').checked;
+
+      const subjectPayload = {
+        board_id: boardId,
+        class_id: classId,
+        name,
+        code,
+        display_order: isNaN(order) ? 0 : order,
+        color,
+        description: desc,
+        is_active: isActive
+      };
+      if (editId) subjectPayload.id = editId;
+
+      try {
+        await DbService.saveSubject(subjectPayload);
+        UI.showToast('Subject saved!', 'success');
+        document.getElementById('subject-modal').close();
+        await loadSubjects();
+        await loadOverview();
+      } catch (err) {
+        UI.showToast('Error saving subject: ' + err.message, 'error');
+      }
+    });
+
+    // Chapters tab cascade & modal
+    document.getElementById('admin-chapter-board-filter')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('admin-chapter-board-filter'),
+        classSel: document.getElementById('admin-chapter-class-filter'),
+        subjectSel: document.getElementById('admin-chapter-subject-filter'),
+        isFilter: true
+      });
+      loadChapters();
+    });
+    document.getElementById('admin-chapter-class-filter')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('admin-chapter-board-filter'),
+        classSel: document.getElementById('admin-chapter-class-filter'),
+        subjectSel: document.getElementById('admin-chapter-subject-filter'),
+        isFilter: true
+      });
+      loadChapters();
+    });
     document.getElementById('admin-chapter-subject-filter')?.addEventListener('change', loadChapters);
 
-    // Content filters
+    document.getElementById('chap-board-select')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('chap-board-select'),
+        classSel: document.getElementById('chap-class-select'),
+        subjectSel: document.getElementById('chap-subject-select'),
+        isFilter: false
+      });
+    });
+    document.getElementById('chap-class-select')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('chap-board-select'),
+        classSel: document.getElementById('chap-class-select'),
+        subjectSel: document.getElementById('chap-subject-select'),
+        isFilter: false
+      });
+    });
+
+    document.getElementById('add-chapter-btn')?.addEventListener('click', () => {
+      document.getElementById('chapter-modal-title').textContent = 'Add New Chapter';
+      document.getElementById('chapter-modal-form').reset();
+      document.getElementById('chap-edit-id').value = '';
+
+      const bSel = document.getElementById('chap-board-select');
+      const cSel = document.getElementById('chap-class-select');
+      const sSel = document.getElementById('chap-subject-select');
+      const fb = document.getElementById('admin-chapter-board-filter')?.value;
+      const fc = document.getElementById('admin-chapter-class-filter')?.value;
+      const fs = document.getElementById('admin-chapter-subject-filter')?.value;
+      if (fb) bSel.value = fb;
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, isFilter: false });
+      if (fc) {
+        cSel.value = fc;
+        syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, isFilter: false });
+      }
+      if (fs) sSel.value = fs;
+
+      document.getElementById('chapter-modal').showModal();
+    });
+
+    document.getElementById('chapter-modal-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const editId = document.getElementById('chap-edit-id').value.trim();
+      const subjectId = document.getElementById('chap-subject-select').value;
+      const num = parseInt(document.getElementById('chap-number-input').value, 10);
+      const title = document.getElementById('chap-title-input').value.trim();
+      const desc = document.getElementById('chap-desc-input').value.trim() || null;
+
+      const chapterPayload = {
+        subject_id: subjectId,
+        chapter_number: num,
+        title,
+        description: desc,
+        is_active: true
+      };
+      if (editId) chapterPayload.id = editId;
+
+      try {
+        await DbService.saveChapter(chapterPayload);
+        UI.showToast('Chapter saved successfully!', 'success');
+        document.getElementById('chapter-modal').close();
+        await refreshHierarchyCaches();
+        await loadChapters();
+        await loadOverview();
+      } catch (err) {
+        UI.showToast('Error saving chapter: ' + err.message, 'error');
+      }
+    });
+
+    // Content Manager filters & modal cascade
+    document.getElementById('admin-content-board-filter')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('admin-content-board-filter'),
+        classSel: document.getElementById('admin-content-class-filter'),
+        subjectSel: document.getElementById('admin-content-subject-filter'),
+        isFilter: true
+      });
+      loadContent();
+    });
+    document.getElementById('admin-content-class-filter')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('admin-content-board-filter'),
+        classSel: document.getElementById('admin-content-class-filter'),
+        subjectSel: document.getElementById('admin-content-subject-filter'),
+        isFilter: true
+      });
+      loadContent();
+    });
     document.getElementById('admin-content-type-filter')?.addEventListener('change', loadContent);
     document.getElementById('admin-content-subject-filter')?.addEventListener('change', loadContent);
 
-    // Subject select in Resource Modal updates chapter options
-    document.getElementById('res-subject-select')?.addEventListener('change', async (e) => {
-      await updateModalChapters(e.target.value);
+    document.getElementById('res-board-select')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('res-board-select'),
+        classSel: document.getElementById('res-class-select'),
+        subjectSel: document.getElementById('res-subject-select'),
+        chapterSel: document.getElementById('res-chapter-select'),
+        isFilter: false,
+        chapterOptionalLabel: '-- General / No Chapter --'
+      });
+    });
+    document.getElementById('res-class-select')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('res-board-select'),
+        classSel: document.getElementById('res-class-select'),
+        subjectSel: document.getElementById('res-subject-select'),
+        chapterSel: document.getElementById('res-chapter-select'),
+        isFilter: false,
+        chapterOptionalLabel: '-- General / No Chapter --'
+      });
+    });
+    document.getElementById('res-subject-select')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('res-board-select'),
+        classSel: document.getElementById('res-class-select'),
+        subjectSel: document.getElementById('res-subject-select'),
+        chapterSel: document.getElementById('res-chapter-select'),
+        isFilter: false,
+        chapterOptionalLabel: '-- General / No Chapter --'
+      });
     });
 
-    // Create Resource Button
-    document.getElementById('create-resource-btn')?.addEventListener('click', async () => {
+    document.getElementById('create-resource-btn')?.addEventListener('click', () => {
       document.getElementById('resource-modal-title').textContent = 'Create Study Resource';
       document.getElementById('resource-modal-form').reset();
       document.getElementById('res-edit-id').value = '';
@@ -416,42 +1461,56 @@ const Admin = (function () {
       if (statusEl) {
         statusEl.innerHTML = 'External URLs (e.g. eBalbharati) may be blocked by browser CORS policy. For embedded in-browser reading, upload the PDF directly to our Supabase <code>study-materials</code> bucket.';
       }
-      const subjectSelect = document.getElementById('res-subject-select');
-      if (subjectSelect.options.length > 0) {
-        subjectSelect.selectedIndex = 0;
-        await updateModalChapters(subjectSelect.value);
-      }
+      applyStickyResourceContext(
+        document.getElementById('res-board-select'),
+        document.getElementById('res-class-select'),
+        document.getElementById('res-subject-select'),
+        document.getElementById('res-type-select'),
+        document.getElementById('res-chapter-select'),
+        '-- General / No Chapter --'
+      );
       document.getElementById('resource-modal').showModal();
     });
 
-    // Direct PDF Upload picker inside Resource Modal
     document.getElementById('res-pdf-file-picker')?.addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-
       const statusEl = document.getElementById('res-file-upload-status');
       try {
         StorageService.validateFile(file);
-        if (statusEl) statusEl.textContent = `Uploading ${file.name} to Supabase Storage (study-materials)...`;
-        UI.showToast(`Uploading ${file.name} to study-materials bucket...`, 'info');
+        const resType = document.getElementById('res-type-select').value;
+        const subjectId = document.getElementById('res-subject-select').value;
+        const meta = parsePdfFilenameMetadata(file.name, subjectId);
 
-        const uploaded = await StorageService.uploadFile(file, 'study-materials', 'textbooks');
+        // Auto-fill empty fields from filename before/during upload
+        const titleInput = document.getElementById('res-title-input');
+        const chapSelect = document.getElementById('res-chapter-select');
+        const yearInput = document.getElementById('res-year-input');
+        if (titleInput && !titleInput.value.trim()) titleInput.value = meta.title;
+        if (chapSelect && !chapSelect.value && meta.chapterId) chapSelect.value = meta.chapterId;
+        if (yearInput && !yearInput.value && meta.year) yearInput.value = meta.year;
+
+        const folder = getStorageFolderForType(resType);
+        const targetBucket = StorageService.getBucketForResourceType(resType);
+        if (statusEl) statusEl.textContent = `Uploading ${file.name} to Supabase Storage (${targetBucket}/${folder})...`;
+        UI.showToast(`Uploading ${file.name} to ${targetBucket}/${folder}...`, 'info');
+        const uploaded = await StorageService.uploadFile(file, targetBucket, folder);
         document.getElementById('res-file-url-input').value = uploaded.fullUrl;
-
+        const formEl = document.getElementById('resource-modal-form');
+        if (formEl) {
+          formEl.dataset.storageBucket = uploaded.bucket || '';
+          formEl.dataset.storagePath = uploaded.path || '';
+        }
         if (statusEl) {
-          statusEl.innerHTML = `<span style="color: var(--success-600); font-weight: 600;">✓ Uploaded "${file.name}" to Supabase Storage! File URL updated.</span>`;
+          statusEl.innerHTML = `<span style="color: var(--success-600); font-weight: 600;">✓ Uploaded "${UI.escapeHtml(file.name)}" to Supabase ${uploaded.isPublic ? 'Public' : 'Private'} Storage! File reference updated.</span>`;
         }
         UI.showToast(`Uploaded ${file.name} to Supabase Storage successfully!`, 'success');
       } catch (err) {
-        console.error('Modal PDF upload failed:', err);
         UI.showToast('Upload failed: ' + err.message, 'error');
-        if (statusEl) {
-          statusEl.innerHTML = `<span style="color: var(--danger-500);">Upload failed: ${err.message}</span>`;
-        }
+        if (statusEl) statusEl.innerHTML = `<span style="color: var(--danger-500);">Upload failed: ${UI.escapeHtml(err.message)}</span>`;
       }
     });
 
-    // Save Resource Form
     document.getElementById('resource-modal-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const submitBtn = document.getElementById('save-resource-submit-btn');
@@ -459,6 +1518,8 @@ const Admin = (function () {
       submitBtn.textContent = 'Saving...';
 
       const editId = document.getElementById('res-edit-id').value.trim();
+      const boardId = document.getElementById('res-board-select').value;
+      const classId = document.getElementById('res-class-select').value;
       const type = document.getElementById('res-type-select').value;
       const subjectId = document.getElementById('res-subject-select').value;
       const chapterId = document.getElementById('res-chapter-select').value || null;
@@ -472,33 +1533,29 @@ const Admin = (function () {
       const allowDownload = document.getElementById('res-download-checkbox').checked;
 
       const resourcePayload = {
-        type: type,
-        board_id: '11111111-1111-1111-1111-111111111111',
-        class_id: '33333333-3333-3333-3333-333333333333',
+        type,
+        board_id: boardId,
+        class_id: classId,
         subject_id: subjectId,
         chapter_id: chapterId,
-        year: year,
-        marks: marks,
-        title: title,
+        year,
+        marks,
+        title,
         description: desc,
         file_url: fileUrl,
         content_text: contentText,
         is_published: isPublished,
         allow_download: allowDownload
       };
-
-      if (editId) {
-        resourcePayload.id = editId;
-      }
+      if (editId) resourcePayload.id = editId;
 
       try {
         await DbService.saveResource(resourcePayload);
-
+        saveLastResourceContext({ boardId, classId, subjectId, type });
         UI.showToast(`Resource "${title}" saved successfully!`, 'success');
         document.getElementById('resource-modal').close();
-        loadContent();
-        loadOverview();
-
+        await loadContent();
+        await loadOverview();
       } catch (err) {
         UI.showToast('Error saving resource: ' + err.message, 'error');
       } finally {
@@ -507,118 +1564,772 @@ const Admin = (function () {
       }
     });
 
-    // Add Chapter Button
-    document.getElementById('add-chapter-btn')?.addEventListener('click', () => {
-      document.getElementById('chapter-modal-title').textContent = 'Add New Chapter';
-      document.getElementById('chapter-modal-form').reset();
-      document.getElementById('chap-edit-id').value = '';
-      const filterSub = document.getElementById('admin-chapter-subject-filter').value;
-      if (filterSub) document.getElementById('chap-subject-select').value = filterSub;
-      document.getElementById('chapter-modal').showModal();
+    // Multi-PDF Bulk Uploader Events
+    function renderBulkResourceTable() {
+      const previewContainer = document.getElementById('bulk-res-preview-container');
+      const tbody = document.getElementById('bulk-res-preview-tbody');
+      const submitBtn = document.getElementById('bulk-res-submit-btn');
+      const summaryBadge = document.getElementById('bulk-res-summary-badge');
+      const subjectId = document.getElementById('bulk-res-subject-select')?.value || '';
+      const subjectChapters = cachedChapters.filter(ch => ch.subject_id === subjectId);
+
+      if (!bulkResourceQueue.length) {
+        previewContainer.classList.add('hidden');
+        tbody.innerHTML = '';
+        submitBtn.disabled = true;
+        summaryBadge.textContent = '0 PDFs queued';
+        return;
+      }
+
+      previewContainer.classList.remove('hidden');
+      const readyCount = bulkResourceQueue.filter(item => !item.error && item.status !== 'saved').length;
+      const savedCount = bulkResourceQueue.filter(item => item.status === 'saved').length;
+      summaryBadge.textContent = `${bulkResourceQueue.length} PDF(s) • ${readyCount} Ready • ${savedCount} Saved`;
+      submitBtn.disabled = readyCount === 0 || !subjectId;
+
+      tbody.innerHTML = bulkResourceQueue.map((item, idx) => {
+        const chapterOptions = [
+          `<option value="">-- General / No Chapter --</option>`,
+          ...subjectChapters.map(ch =>
+            `<option value="${ch.id}" ${item.chapterId === ch.id ? 'selected' : ''}>Ch ${ch.chapter_number}: ${UI.escapeHtml(ch.title)}</option>`
+          )
+        ].join('');
+
+        let statusBadge = '<span class="badge badge-secondary">Ready</span>';
+        if (item.error) statusBadge = `<span class="badge badge-danger" style="white-space:normal;">${UI.escapeHtml(item.error)}</span>`;
+        else if (item.status === 'uploading') statusBadge = '<span class="badge badge-primary">Uploading...</span>';
+        else if (item.status === 'saved') statusBadge = '<span class="badge badge-success">Saved ✓</span>';
+
+        const disabledAttr = item.status === 'saved' || item.status === 'uploading' ? 'disabled' : '';
+
+        return `
+          <tr>
+            <td style="max-width: 170px;">
+              <div style="font-weight: 600; word-break: break-word;">${UI.escapeHtml(item.file.name)}</div>
+              <div style="font-size: 0.72rem; color: var(--text-muted);">${(item.file.size / 1024 / 1024).toFixed(2)} MB</div>
+            </td>
+            <td style="min-width: 210px;">
+              <input type="text" class="form-control bulk-res-title-input" data-idx="${idx}" value="${UI.escapeHtml(item.title)}" ${disabledAttr} style="padding: 0.4rem 0.6rem; font-size: 0.82rem;">
+            </td>
+            <td style="min-width: 185px;">
+              <select class="form-select bulk-res-chapter-select" data-idx="${idx}" ${disabledAttr} style="padding: 0.4rem 0.6rem; font-size: 0.82rem;">
+                ${chapterOptions}
+              </select>
+            </td>
+            <td style="width: 90px;">
+              <input type="number" class="form-control bulk-res-year-input" data-idx="${idx}" value="${item.year || ''}" placeholder="Year" min="2000" max="2030" ${disabledAttr} style="padding: 0.4rem 0.5rem; font-size: 0.82rem;">
+            </td>
+            <td>${statusBadge}</td>
+            <td>
+              <button type="button" class="btn btn-sm btn-ghost bulk-res-remove-btn" data-idx="${idx}" ${item.status === 'uploading' ? 'disabled' : ''} title="Remove">&times;</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.querySelectorAll('.bulk-res-title-input').forEach(inp => {
+        inp.addEventListener('input', () => {
+          const i = parseInt(inp.dataset.idx, 10);
+          if (bulkResourceQueue[i]) bulkResourceQueue[i].title = inp.value;
+        });
+      });
+      tbody.querySelectorAll('.bulk-res-chapter-select').forEach(sel => {
+        sel.addEventListener('change', () => {
+          const i = parseInt(sel.dataset.idx, 10);
+          if (bulkResourceQueue[i]) bulkResourceQueue[i].chapterId = sel.value;
+        });
+      });
+      tbody.querySelectorAll('.bulk-res-year-input').forEach(inp => {
+        inp.addEventListener('input', () => {
+          const i = parseInt(inp.dataset.idx, 10);
+          if (bulkResourceQueue[i]) bulkResourceQueue[i].year = inp.value ? parseInt(inp.value, 10) : '';
+        });
+      });
+      tbody.querySelectorAll('.bulk-res-remove-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const i = parseInt(btn.dataset.idx, 10);
+          bulkResourceQueue.splice(i, 1);
+          renderBulkResourceTable();
+        });
+      });
+    }
+
+    function addFilesToBulkResourceQueue(fileList) {
+      const subjectId = document.getElementById('bulk-res-subject-select')?.value || '';
+      Array.from(fileList || []).forEach(file => {
+        let validationError = null;
+        if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+          validationError = 'Only PDF files are supported';
+        } else {
+          try {
+            StorageService.validateFile(file);
+          } catch (vErr) {
+            validationError = vErr.message;
+          }
+        }
+        const meta = parsePdfFilenameMetadata(file.name, subjectId);
+        bulkResourceQueue.push({
+          file,
+          title: meta.title,
+          chapterId: meta.chapterId,
+          year: meta.year,
+          status: validationError ? 'error' : 'pending',
+          error: validationError
+        });
+      });
+      renderBulkResourceTable();
+    }
+
+    document.getElementById('open-bulk-resource-btn')?.addEventListener('click', () => {
+      bulkResourceQueue = [];
+      document.getElementById('bulk-res-file-input').value = '';
+      document.getElementById('bulk-res-progress-wrap').classList.add('hidden');
+      applyStickyResourceContext(
+        document.getElementById('bulk-res-board-select'),
+        document.getElementById('bulk-res-class-select'),
+        document.getElementById('bulk-res-subject-select'),
+        document.getElementById('bulk-res-type-select')
+      );
+      renderBulkResourceTable();
+      document.getElementById('bulk-resource-modal').showModal();
     });
 
-    // Save Chapter Form
-    document.getElementById('chapter-modal-form')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const editId = document.getElementById('chap-edit-id').value.trim();
-      const subjectId = document.getElementById('chap-subject-select').value;
-      const num = parseInt(document.getElementById('chap-number-input').value, 10);
-      const title = document.getElementById('chap-title-input').value.trim();
-      const desc = document.getElementById('chap-desc-input').value.trim() || null;
+    document.getElementById('bulk-res-board-select')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('bulk-res-board-select'),
+        classSel: document.getElementById('bulk-res-class-select'),
+        subjectSel: document.getElementById('bulk-res-subject-select'),
+        isFilter: false
+      });
+      const subId = document.getElementById('bulk-res-subject-select')?.value || '';
+      bulkResourceQueue.forEach(item => {
+        if (item.status !== 'saved') item.chapterId = parsePdfFilenameMetadata(item.file.name, subId).chapterId;
+      });
+      renderBulkResourceTable();
+    });
 
-      const chapterPayload = {
-        subject_id: subjectId,
-        chapter_number: num,
-        title: title,
-        description: desc,
-        is_active: true
-      };
+    document.getElementById('bulk-res-class-select')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('bulk-res-board-select'),
+        classSel: document.getElementById('bulk-res-class-select'),
+        subjectSel: document.getElementById('bulk-res-subject-select'),
+        isFilter: false
+      });
+      const subId = document.getElementById('bulk-res-subject-select')?.value || '';
+      bulkResourceQueue.forEach(item => {
+        if (item.status !== 'saved') item.chapterId = parsePdfFilenameMetadata(item.file.name, subId).chapterId;
+      });
+      renderBulkResourceTable();
+    });
 
-      if (editId) {
-        chapterPayload.id = editId;
-      }
+    document.getElementById('bulk-res-subject-select')?.addEventListener('change', () => {
+      const subId = document.getElementById('bulk-res-subject-select')?.value || '';
+      bulkResourceQueue.forEach(item => {
+        if (item.status !== 'saved') item.chapterId = parsePdfFilenameMetadata(item.file.name, subId).chapterId;
+      });
+      renderBulkResourceTable();
+    });
+
+    const bulkResDropzone = document.getElementById('bulk-res-dropzone');
+    ['dragenter', 'dragover'].forEach(evt => {
+      bulkResDropzone?.addEventListener(evt, (e) => {
+        e.preventDefault();
+        bulkResDropzone.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+      bulkResDropzone?.addEventListener(evt, (e) => {
+        e.preventDefault();
+        bulkResDropzone.classList.remove('dragover');
+      });
+    });
+    bulkResDropzone?.addEventListener('drop', (e) => {
+      if (e.dataTransfer?.files?.length) addFilesToBulkResourceQueue(e.dataTransfer.files);
+    });
+    document.getElementById('bulk-res-file-input')?.addEventListener('change', (e) => {
+      if (e.target.files?.length) addFilesToBulkResourceQueue(e.target.files);
+      e.target.value = '';
+    });
+
+    document.getElementById('bulk-res-submit-btn')?.addEventListener('click', async () => {
+      const boardId = document.getElementById('bulk-res-board-select').value;
+      const classId = document.getElementById('bulk-res-class-select').value;
+      const subjectId = document.getElementById('bulk-res-subject-select').value;
+      const type = document.getElementById('bulk-res-type-select').value;
+      const isPublished = document.getElementById('bulk-res-publish-checkbox').checked;
+      const allowDownload = document.getElementById('bulk-res-download-checkbox').checked;
 
       try {
-        await DbService.saveChapter(chapterPayload);
-        UI.showToast('Chapter saved successfully!', 'success');
-        document.getElementById('chapter-modal').close();
-        loadChapters();
-        loadOverview();
-      } catch (err) {
-        UI.showToast('Error saving chapter: ' + err.message, 'error');
+        await DbService.validateHierarchy({ boardId, classId, subjectId });
+      } catch (hErr) {
+        UI.showToast(hErr.message, 'error');
+        return;
       }
+
+      saveLastResourceContext({ boardId, classId, subjectId, type });
+
+      const pendingItems = bulkResourceQueue.filter(item => !item.error && item.status !== 'saved');
+      if (!pendingItems.length) return;
+
+      const submitBtn = document.getElementById('bulk-res-submit-btn');
+      const progressWrap = document.getElementById('bulk-res-progress-wrap');
+      const progressLabel = document.getElementById('bulk-res-progress-label');
+      const progressPct = document.getElementById('bulk-res-progress-pct');
+      const progressFill = document.getElementById('bulk-res-progress-fill');
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Uploading...';
+      progressWrap.classList.remove('hidden');
+
+      const folder = getStorageFolderForType(type);
+      const targetBucket = StorageService.getBucketForResourceType(type);
+      let completed = 0;
+      let succeeded = 0;
+
+      for (const item of pendingItems) {
+        item.status = 'uploading';
+        item.error = null;
+        progressLabel.textContent = `Uploading ${completed + 1} of ${pendingItems.length}: ${item.file.name}`;
+        progressPct.textContent = `${Math.round((completed / pendingItems.length) * 100)}%`;
+        progressFill.style.width = `${Math.round((completed / pendingItems.length) * 100)}%`;
+        renderBulkResourceTable();
+
+        try {
+          const uploaded = await StorageService.uploadFile(item.file, targetBucket, folder);
+          await DbService.saveResource({
+            type,
+            board_id: boardId,
+            class_id: classId,
+            subject_id: subjectId,
+            chapter_id: item.chapterId || null,
+            year: item.year ? parseInt(item.year, 10) : null,
+            title: (item.title || '').trim() || item.file.name.replace(/\.pdf$/i, ''),
+            file_url: uploaded.fullUrl,
+            storage_bucket: uploaded.bucket,
+            storage_path: uploaded.path,
+            is_published: isPublished,
+            allow_download: allowDownload
+          });
+          item.status = 'saved';
+          succeeded++;
+        } catch (err) {
+          item.status = 'error';
+          item.error = err.message || 'Upload failed';
+        }
+        completed++;
+        progressPct.textContent = `${Math.round((completed / pendingItems.length) * 100)}%`;
+        progressFill.style.width = `${Math.round((completed / pendingItems.length) * 100)}%`;
+        renderBulkResourceTable();
+      }
+
+      progressLabel.textContent = `Finished: ${succeeded} of ${pendingItems.length} PDF(s) uploaded & saved.`;
+      UI.showToast(`Uploaded & saved ${succeeded} of ${pendingItems.length} PDF(s)!`, succeeded === pendingItems.length ? 'success' : 'warning');
+
+      submitBtn.textContent = 'Upload & Save All PDFs';
+      await loadContent();
+      await loadOverview();
     });
 
-    // Add Subject Button
-    document.getElementById('add-subject-btn')?.addEventListener('click', () => {
-      document.getElementById('subject-modal-title').textContent = 'Add New Subject';
-      document.getElementById('subject-modal-form').reset();
-      document.getElementById('sub-edit-id').value = '';
-      document.getElementById('subject-modal').showModal();
+    // Quiz Management tab filters & modals
+    document.getElementById('admin-quiz-board-filter')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('admin-quiz-board-filter'),
+        classSel: document.getElementById('admin-quiz-class-filter'),
+        subjectSel: document.getElementById('admin-quiz-subject-filter'),
+        chapterSel: document.getElementById('admin-quiz-chapter-filter'),
+        isFilter: true
+      });
+      loadQuizQuestions();
+    });
+    document.getElementById('admin-quiz-class-filter')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('admin-quiz-board-filter'),
+        classSel: document.getElementById('admin-quiz-class-filter'),
+        subjectSel: document.getElementById('admin-quiz-subject-filter'),
+        chapterSel: document.getElementById('admin-quiz-chapter-filter'),
+        isFilter: true
+      });
+      loadQuizQuestions();
+    });
+    document.getElementById('admin-quiz-subject-filter')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('admin-quiz-board-filter'),
+        classSel: document.getElementById('admin-quiz-class-filter'),
+        subjectSel: document.getElementById('admin-quiz-subject-filter'),
+        chapterSel: document.getElementById('admin-quiz-chapter-filter'),
+        isFilter: true
+      });
+      loadQuizQuestions();
+    });
+    document.getElementById('admin-quiz-chapter-filter')?.addEventListener('change', loadQuizQuestions);
+    document.getElementById('admin-quiz-difficulty-filter')?.addEventListener('change', loadQuizQuestions);
+    document.getElementById('admin-quiz-status-filter')?.addEventListener('change', loadQuizQuestions);
+
+    let quizSearchTimer = null;
+    document.getElementById('admin-quiz-search-input')?.addEventListener('input', () => {
+      clearTimeout(quizSearchTimer);
+      quizSearchTimer = setTimeout(loadQuizQuestions, 250);
     });
 
-    // Save Subject Form
-    document.getElementById('subject-modal-form')?.addEventListener('submit', async (e) => {
+    // Quiz Question Modal cascade
+    ['qq-board-select', 'qq-class-select', 'qq-subject-select'].forEach(id => {
+      document.getElementById(id)?.addEventListener('change', () => {
+        syncCascadeSelects({
+          boardSel: document.getElementById('qq-board-select'),
+          classSel: document.getElementById('qq-class-select'),
+          subjectSel: document.getElementById('qq-subject-select'),
+          chapterSel: document.getElementById('qq-chapter-select'),
+          isFilter: false
+        });
+      });
+    });
+
+    document.getElementById('qq-preview-math-btn')?.addEventListener('click', () => {
+      const box = document.getElementById('qq-math-preview-box');
+      const txt = document.getElementById('qq-question-input').value;
+      box.textContent = txt || '(Nothing to preview)';
+      box.classList.remove('hidden');
+      UI.typesetMath(box);
+    });
+
+    document.getElementById('add-quiz-question-btn')?.addEventListener('click', () => {
+      document.getElementById('quiz-modal-title').textContent = 'Add Quiz Question';
+      document.getElementById('quiz-question-form').reset();
+      document.getElementById('qq-edit-id').value = '';
+      document.getElementById('qq-math-preview-box').classList.add('hidden');
+
+      const bSel = document.getElementById('qq-board-select');
+      const cSel = document.getElementById('qq-class-select');
+      const sSel = document.getElementById('qq-subject-select');
+      const chSel = document.getElementById('qq-chapter-select');
+      const fb = document.getElementById('admin-quiz-board-filter')?.value;
+      const fc = document.getElementById('admin-quiz-class-filter')?.value;
+      const fs = document.getElementById('admin-quiz-subject-filter')?.value;
+      const fch = document.getElementById('admin-quiz-chapter-filter')?.value;
+      if (fb) bSel.value = fb;
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false });
+      if (fc) { cSel.value = fc; syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false }); }
+      if (fs) { sSel.value = fs; syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false }); }
+      if (fch) chSel.value = fch;
+
+      document.getElementById('quiz-question-modal').showModal();
+    });
+
+    document.getElementById('quiz-question-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const editId = document.getElementById('sub-edit-id').value.trim();
-      const name = document.getElementById('sub-name-input').value.trim();
-      const code = document.getElementById('sub-code-input').value.trim().toUpperCase();
-      const desc = document.getElementById('sub-desc-input').value.trim() || null;
-
-      const subjectPayload = {
-        board_id: '11111111-1111-1111-1111-111111111111',
-        class_id: '33333333-3333-3333-3333-333333333333',
-        name: name,
-        code: code,
-        description: desc,
-        is_active: true
-      };
-
-      if (editId) {
-        subjectPayload.id = editId;
-      }
+      const btn = document.getElementById('save-qq-submit-btn');
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
 
       try {
-        await DbService.saveSubject(subjectPayload);
-        UI.showToast('Subject saved!', 'success');
-        document.getElementById('subject-modal').close();
-        loadSubjects();
-        loadOverview();
+        await DbService.saveQuizQuestion({
+          id: document.getElementById('qq-edit-id').value.trim() || undefined,
+          board_id: document.getElementById('qq-board-select').value,
+          class_id: document.getElementById('qq-class-select').value,
+          subject_id: document.getElementById('qq-subject-select').value,
+          chapter_id: document.getElementById('qq-chapter-select').value,
+          question_text: document.getElementById('qq-question-input').value,
+          option_a: document.getElementById('qq-option-a').value,
+          option_b: document.getElementById('qq-option-b').value,
+          option_c: document.getElementById('qq-option-c').value,
+          option_d: document.getElementById('qq-option-d').value,
+          correct_option: document.getElementById('qq-correct-select').value,
+          difficulty: document.getElementById('qq-difficulty-select').value,
+          status: document.getElementById('qq-status-select').value,
+          explanation: document.getElementById('qq-explanation-input').value
+        });
+        UI.showToast('Quiz question saved successfully!', 'success');
+        document.getElementById('quiz-question-modal').close();
+        await loadQuizQuestions();
       } catch (err) {
-        UI.showToast('Error saving subject: ' + err.message, 'error');
+        UI.showToast('Error saving quiz question: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Save Question';
+      }
+    });
+
+    // Bulk Upload Modal Events
+    ['bulk-board-select', 'bulk-class-select', 'bulk-subject-select'].forEach(id => {
+      document.getElementById(id)?.addEventListener('change', () => {
+        syncCascadeSelects({
+          boardSel: document.getElementById('bulk-board-select'),
+          classSel: document.getElementById('bulk-class-select'),
+          subjectSel: document.getElementById('bulk-subject-select'),
+          chapterSel: document.getElementById('bulk-chapter-select'),
+          isFilter: false,
+          chapterOptionalLabel: '-- From File / Auto --'
+        });
+        const fileInput = document.getElementById('quiz-bulk-file-input');
+        if (fileInput?.files?.length) processBulkUploadFile(fileInput.files[0]);
+      });
+    });
+
+    document.getElementById('bulk-chapter-select')?.addEventListener('change', () => {
+      const fileInput = document.getElementById('quiz-bulk-file-input');
+      if (fileInput?.files?.length) processBulkUploadFile(fileInput.files[0]);
+    });
+
+    document.getElementById('bulk-publish-checkbox')?.addEventListener('change', () => {
+      const fileInput = document.getElementById('quiz-bulk-file-input');
+      if (fileInput?.files?.length) processBulkUploadFile(fileInput.files[0]);
+    });
+
+    document.getElementById('open-quiz-bulk-btn')?.addEventListener('click', () => {
+      bulkParsedValidRows = [];
+      document.getElementById('quiz-bulk-file-input').value = '';
+      document.getElementById('bulk-publish-checkbox').checked = false;
+      document.getElementById('bulk-validation-summary').classList.add('hidden');
+      document.getElementById('bulk-preview-container').classList.add('hidden');
+      document.getElementById('bulk-import-submit-btn').disabled = true;
+      syncCascadeSelects({
+        boardSel: document.getElementById('bulk-board-select'),
+        classSel: document.getElementById('bulk-class-select'),
+        subjectSel: document.getElementById('bulk-subject-select'),
+        chapterSel: document.getElementById('bulk-chapter-select'),
+        isFilter: false,
+        chapterOptionalLabel: '-- From File / Auto --'
+      });
+      document.getElementById('quiz-bulk-modal').showModal();
+    });
+
+    document.getElementById('quiz-bulk-file-input')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) processBulkUploadFile(file);
+    });
+
+    document.getElementById('download-csv-template-btn')?.addEventListener('click', () => downloadSampleTemplate('csv'));
+    document.getElementById('download-json-template-btn')?.addEventListener('click', () => downloadSampleTemplate('json'));
+
+    document.getElementById('bulk-import-submit-btn')?.addEventListener('click', async () => {
+      if (!bulkParsedValidRows.length) return;
+      const btn = document.getElementById('bulk-import-submit-btn');
+      btn.disabled = true;
+      btn.textContent = 'Importing...';
+      try {
+        const inserted = await DbService.bulkInsertQuizQuestions(bulkParsedValidRows);
+        UI.showToast(`Successfully imported ${inserted.length} question(s)!`, 'success');
+        document.getElementById('quiz-bulk-modal').close();
+        await loadQuizQuestions();
+      } catch (err) {
+        UI.showToast('Bulk import failed: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Import Valid Questions';
       }
     });
 
     setupUploadManager();
+
+    // Messages Inbox filters & modal actions
+    document.getElementById('admin-msg-status-filter')?.addEventListener('change', loadContactMessages);
+    document.getElementById('admin-msg-search-input')?.addEventListener('input', loadContactMessages);
+    document.getElementById('admin-msg-refresh-btn')?.addEventListener('click', loadContactMessages);
+
+    document.getElementById('msg-modal-save-status-btn')?.addEventListener('click', async () => {
+      if (!activeContactMsgId) return;
+      const nextStatus = document.getElementById('msg-modal-status-select').value;
+      await updateMessageStatus(activeContactMsgId, nextStatus);
+      document.getElementById('contact-message-modal').close();
+    });
+
+    document.getElementById('msg-modal-delete-btn')?.addEventListener('click', async () => {
+      if (!activeContactMsgId) return;
+      const targetId = activeContactMsgId;
+      await deleteContactMessage(targetId);
+      if (activeContactMsgId === null) {
+        document.getElementById('contact-message-modal').close();
+      }
+    });
   }
 
-  async function updateModalChapters(subjectId) {
-    const chapterSelect = document.getElementById('res-chapter-select');
-    chapterSelect.innerHTML = '<option value="">-- General / No Chapter --</option>';
-    if (!subjectId) return;
+  /* ==========================================================================
+     Tab 8: Contact Messages Inbox
+     ========================================================================== */
+  async function loadContactMessages() {
+    const tbody = document.getElementById('admin-messages-table-body');
+    if (!tbody) return;
 
-    const chapters = await DbService.getChapters(subjectId);
-    chapters.forEach(ch => {
-      const opt = document.createElement('option');
-      opt.value = ch.id;
-      opt.textContent = `Ch ${ch.chapter_number}: ${ch.title}`;
-      chapterSelect.appendChild(opt);
-    });
+    const statusFilter = document.getElementById('admin-msg-status-filter')?.value || '';
+    const searchVal = document.getElementById('admin-msg-search-input')?.value || '';
+    tbody.innerHTML = `<tr><td colspan="6" class="text-center text-muted">Loading messages...</td></tr>`;
+
+    try {
+      const list = await DbService.getContactMessages({ status: statusFilter, search: searchVal });
+      cachedContactMessages = list || [];
+
+      const newCount = cachedContactMessages.filter(m => m.status === 'new').length;
+      if (!statusFilter && !searchVal) {
+        updateMessageBadgeCount(newCount);
+      }
+
+      if (cachedContactMessages.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center text-muted">No messages found.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = cachedContactMessages.map(msg => {
+        const previewText = (msg.message || '').length > 90
+          ? msg.message.slice(0, 90) + '...'
+          : (msg.message || '');
+        const badgeCls = msg.status === 'resolved'
+          ? 'badge-success'
+          : (msg.status === 'reviewed' ? 'badge-primary' : 'badge-warning');
+
+        return `
+          <tr>
+            <td>
+              <div style="font-weight: 600;">${UI.escapeHtml(msg.name)}</div>
+              <div style="font-size: 0.78rem; color: var(--text-muted);">${UI.escapeHtml(msg.email)}</div>
+            </td>
+            <td>
+              <div style="font-weight: 500;">${UI.escapeHtml(msg.topic)}</div>
+              ${msg.board_class_context ? `<div style="font-size: 0.78rem; color: var(--text-muted);">${UI.escapeHtml(msg.board_class_context)}</div>` : ''}
+            </td>
+            <td style="max-width: 280px; font-size: 0.85rem; color: var(--text-secondary);">
+              ${UI.escapeHtml(previewText)}
+            </td>
+            <td style="font-size: 0.8rem; color: var(--text-muted); white-space: nowrap;">
+              ${new Date(msg.created_at).toLocaleString()}
+            </td>
+            <td>
+              <span class="badge ${badgeCls}">${UI.escapeHtml((msg.status || 'new').toUpperCase())}</span>
+            </td>
+            <td>
+              <div class="action-buttons-cell">
+                <button class="btn btn-sm btn-outline" onclick="Admin.openContactMessageModal('${msg.id}')">View</button>
+                ${msg.status !== 'resolved' ? `<button class="btn btn-sm btn-ghost" onclick="Admin.updateMessageStatus('${msg.id}', 'resolved')">Resolve</button>` : ''}
+                <button class="btn btn-sm btn-ghost" style="color: var(--danger-500);" onclick="Admin.deleteContactMessage('${msg.id}')">Delete</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    } catch (err) {
+      console.error('Error loading contact messages:', err);
+      const safeErr = UI.escapeHtml(err?.message || 'Unable to load contact messages.');
+      tbody.innerHTML = `<tr><td colspan="6" class="text-center form-error">Could not load messages: ${safeErr} (Make sure 20261129020000_contact_messages.sql has been run in Supabase.)</td></tr>`;
+    }
+  }
+
+  function openContactMessageModal(id) {
+    const msg = cachedContactMessages.find(m => m.id === id);
+    if (!msg) return;
+    activeContactMsgId = msg.id;
+
+    document.getElementById('msg-modal-topic').textContent = msg.topic || 'Contact Message';
+    document.getElementById('msg-modal-sender').textContent = msg.name || '';
+    document.getElementById('msg-modal-email').textContent = msg.email || '';
+    document.getElementById('msg-modal-board').textContent = msg.board_class_context || 'Not specified';
+    document.getElementById('msg-modal-date').textContent = new Date(msg.created_at).toLocaleString();
+    document.getElementById('msg-modal-body').textContent = msg.message || '';
+    document.getElementById('msg-modal-status-select').value = msg.status || 'new';
+
+    const mailLink = document.getElementById('msg-modal-mailto-link');
+    if (mailLink) {
+      const cleanAddr = (msg.email || '').trim().replace(/[<>"'\s?&#]/g, '');
+      const subject = `Re: ${msg.topic || 'BoardsBuddy Inquiry'}`;
+      mailLink.href = `mailto:${cleanAddr}?subject=${encodeURIComponent(subject)}`;
+    }
+
+    document.getElementById('contact-message-modal').showModal();
+  }
+
+  async function updateMessageStatus(id, nextStatus) {
+    try {
+      await DbService.updateContactMessageStatus(id, nextStatus);
+      UI.showToast(`Message marked as ${nextStatus}.`, 'success');
+      await loadContactMessages();
+      const stats = await DbService.getAdminOverviewStats();
+      updateMessageBadgeCount(stats.newMessagesCount || 0);
+    } catch (err) {
+      UI.showToast('Error updating message status: ' + err.message, 'error');
+    }
+  }
+
+  async function deleteContactMessage(id) {
+    if (!confirm('Delete this contact message permanently?')) return;
+    try {
+      await DbService.deleteContactMessage(id);
+      if (activeContactMsgId === id) activeContactMsgId = null;
+      UI.showToast('Contact message deleted.', 'info');
+      await loadContactMessages();
+      const stats = await DbService.getAdminOverviewStats();
+      updateMessageBadgeCount(stats.newMessagesCount || 0);
+    } catch (err) {
+      UI.showToast('Error deleting message: ' + err.message, 'error');
+    }
   }
 
   /* ==========================================================================
      CRUD Helper Actions Called from Table Buttons
      ========================================================================== */
+  async function editBoard(id) {
+    const b = cachedBoards.find(item => item.id === id);
+    if (!b) return;
+    document.getElementById('board-modal-title').textContent = 'Edit Education Board';
+    document.getElementById('board-edit-id').value = b.id;
+    document.getElementById('board-name-input').value = b.name;
+    document.getElementById('board-code-input').value = b.code;
+    document.getElementById('board-desc-input').value = b.description || '';
+    document.getElementById('board-active-checkbox').checked = b.is_active !== false;
+    document.getElementById('board-modal').showModal();
+  }
+
+  async function toggleBoardActive(id, isActive) {
+    try {
+      await DbService.toggleBoardActive(id, isActive);
+      UI.showToast(`Board ${isActive ? 'activated' : 'deactivated'}.`, 'success');
+      await loadBoardsAndClasses();
+    } catch (err) {
+      UI.showToast('Error updating board status: ' + err.message, 'error');
+    }
+  }
+
+  async function deleteBoard(id) {
+    try {
+      const deps = await DbService.getBoardDependencyCounts(id);
+      if (deps.classes > 0 || deps.subjects > 0 || deps.resources > 0 || deps.quizQuestions > 0) {
+        UI.showToast(`Cannot delete board safely: ${deps.classes} class(es), ${deps.subjects} subject(s), ${deps.resources} resource(s), ${deps.quizQuestions} quiz question(s) exist under it. Deactivate it instead.`, 'warning', 5000);
+        return;
+      }
+      if (confirm('Are you sure you want to delete this empty education board?')) {
+        await DbService.deleteBoard(id);
+        UI.showToast('Education board deleted.', 'info');
+        await loadBoardsAndClasses();
+        await loadOverview();
+      }
+    } catch (err) {
+      UI.showToast(err.message, 'error', 5000);
+    }
+  }
+
+  async function editClass(id) {
+    const c = cachedClasses.find(item => item.id === id);
+    if (!c) return;
+    document.getElementById('class-modal-title').textContent = 'Edit Class';
+    document.getElementById('class-edit-id').value = c.id;
+    document.getElementById('class-board-select').value = c.board_id;
+    document.getElementById('class-name-input').value = c.name;
+    document.getElementById('class-code-input').value = c.code;
+    document.getElementById('class-active-checkbox').checked = c.is_active !== false;
+    document.getElementById('class-modal').showModal();
+  }
+
+  async function toggleClassActive(id, isActive) {
+    try {
+      await DbService.toggleClassActive(id, isActive);
+      UI.showToast(`Class ${isActive ? 'activated' : 'deactivated'}.`, 'success');
+      await loadBoardsAndClasses();
+    } catch (err) {
+      UI.showToast('Error updating class status: ' + err.message, 'error');
+    }
+  }
+
+  async function deleteClass(id) {
+    try {
+      const deps = await DbService.getClassDependencyCounts(id);
+      if (deps.subjects > 0 || deps.resources > 0 || deps.quizQuestions > 0) {
+        UI.showToast(`Cannot delete class safely: ${deps.subjects} subject(s), ${deps.resources} resource(s), ${deps.quizQuestions} quiz question(s) exist under it. Deactivate it instead.`, 'warning', 5000);
+        return;
+      }
+      if (confirm('Are you sure you want to delete this empty class?')) {
+        await DbService.deleteClass(id);
+        UI.showToast('Class deleted.', 'info');
+        await loadBoardsAndClasses();
+        await loadOverview();
+      }
+    } catch (err) {
+      UI.showToast(err.message, 'error', 5000);
+    }
+  }
+
+  async function editSubject(id) {
+    const s = cachedSubjects.find(sub => sub.id === id);
+    if (!s) return;
+
+    document.getElementById('subject-modal-title').textContent = 'Edit Subject';
+    document.getElementById('sub-edit-id').value = s.id;
+    const bSel = document.getElementById('sub-board-select');
+    const cSel = document.getElementById('sub-class-select');
+    bSel.value = s.board_id;
+    syncCascadeSelects({ boardSel: bSel, classSel: cSel, isFilter: false });
+    cSel.value = s.class_id;
+
+    document.getElementById('sub-name-input').value = s.name;
+    document.getElementById('sub-code-input').value = s.code;
+    document.getElementById('sub-order-input').value = s.display_order ?? 1;
+    document.getElementById('sub-color-input').value = s.color || '#4f46e5';
+    document.getElementById('sub-desc-input').value = s.description || '';
+    document.getElementById('sub-active-checkbox').checked = s.is_active !== false;
+
+    document.getElementById('subject-modal').showModal();
+  }
+
+  async function deleteSubject(id) {
+    if (confirm('Are you sure you want to delete this subject? All chapters and study resources under it will be deleted.')) {
+      await DbService.deleteSubject(id);
+      UI.showToast('Subject deleted.', 'info');
+      await loadSubjects();
+      await loadOverview();
+    }
+  }
+
+  async function editChapter(id) {
+    const ch = cachedChapters.find(c => c.id === id);
+    if (!ch) return;
+    const sub = cachedSubjects.find(s => s.id === ch.subject_id);
+
+    document.getElementById('chapter-modal-title').textContent = 'Edit Chapter';
+    document.getElementById('chap-edit-id').value = ch.id;
+
+    const bSel = document.getElementById('chap-board-select');
+    const cSel = document.getElementById('chap-class-select');
+    const sSel = document.getElementById('chap-subject-select');
+    if (sub) {
+      bSel.value = sub.board_id;
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, isFilter: false });
+      cSel.value = sub.class_id;
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, isFilter: false });
+      sSel.value = sub.id;
+    }
+
+    document.getElementById('chap-number-input').value = ch.chapter_number;
+    document.getElementById('chap-title-input').value = ch.title;
+    document.getElementById('chap-desc-input').value = ch.description || '';
+    document.getElementById('chapter-modal').showModal();
+  }
+
+  async function deleteChapter(id) {
+    if (confirm('Are you sure you want to delete this chapter? All associated notes and resources will also be removed.')) {
+      await DbService.deleteChapter(id);
+      UI.showToast('Chapter deleted.', 'info');
+      await refreshHierarchyCaches();
+      await loadChapters();
+      await loadOverview();
+    }
+  }
+
   async function editResource(id) {
     const r = await DbService.getResourceById(id);
     if (!r) return;
 
     document.getElementById('resource-modal-title').textContent = 'Edit Study Resource';
     document.getElementById('res-edit-id').value = r.id;
+
+    const bSel = document.getElementById('res-board-select');
+    const cSel = document.getElementById('res-class-select');
+    const sSel = document.getElementById('res-subject-select');
+    const chSel = document.getElementById('res-chapter-select');
+    bSel.value = r.board_id;
+    syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false, chapterOptionalLabel: '-- General / No Chapter --' });
+    cSel.value = r.class_id;
+    syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false, chapterOptionalLabel: '-- General / No Chapter --' });
+    sSel.value = r.subject_id;
+    syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false, chapterOptionalLabel: '-- General / No Chapter --' });
+    chSel.value = r.chapter_id || '';
+
     document.getElementById('res-type-select').value = r.type;
-    document.getElementById('res-subject-select').value = r.subject_id;
-    await updateModalChapters(r.subject_id);
-    document.getElementById('res-chapter-select').value = r.chapter_id || '';
     document.getElementById('res-year-input').value = r.year || '';
     document.getElementById('res-marks-input').value = r.marks || '';
     document.getElementById('res-title-input').value = r.title;
@@ -630,12 +2341,15 @@ const Admin = (function () {
 
     const statusEl = document.getElementById('res-file-upload-status');
     if (statusEl) {
-      if (window.StorageService?.isSupabaseStorageUrl(r.file_url)) {
-        statusEl.innerHTML = `<span style="color: var(--success-600); font-weight: 600;">✓ Uses Supabase Storage (study-materials). Fully compatible with custom PDF.js viewer.</span>`;
+      if (window.StorageService?.isSupabaseStorageUrl(r)) {
+        const parsed = window.StorageService.parseStoragePath(r);
+        const bucketLabel = parsed?.bucket || 'study-materials';
+        const modeLabel = window.StorageService.isPublicBucket?.(bucketLabel) ? 'Public' : 'Private';
+        statusEl.innerHTML = `<span style="color: var(--success-600); font-weight: 600;">✓ Uses Supabase ${modeLabel} Storage (${UI.escapeHtml(bucketLabel)}). Fully compatible with custom PDF.js viewer.</span>`;
       } else if (window.StorageService?.isExternalUrl(r.file_url)) {
         statusEl.innerHTML = `<span style="color: var(--warning-700); font-weight: 600;">⚠️ External URL. External hosts (e.g. eBalbharati) block cross-origin requests. Use the "Upload PDF" button below to upload directly to Supabase Storage.</span>`;
       } else {
-        statusEl.innerHTML = 'External URLs (e.g. eBalbharati) may be blocked by browser CORS policy. For embedded in-browser reading, upload the PDF directly to our Supabase <code>study-materials</code> bucket.';
+        statusEl.innerHTML = 'External URLs (e.g. eBalbharati) may be blocked by browser CORS policy. TextBooks upload to public <code>public-materials</code>; Notes & PYQs upload to private <code>study-materials</code>.';
       }
     }
 
@@ -658,21 +2372,20 @@ const Admin = (function () {
 
       try {
         StorageService.validateFile(file);
-        UI.showToast(`Uploading ${file.name} to Supabase storage (study-materials)...`, 'info');
-        await StorageService.uploadAndSaveResource(file, resourceId, 'study-materials', 'textbooks');
+        const existingRes = await DbService.getResourceById(resourceId).catch(() => null);
+        const targetBucket = StorageService.getBucketForResourceType(existingRes?.type || 'textbook');
+        const folder = getStorageFolderForType(existingRes?.type || 'textbook');
+        UI.showToast(`Uploading ${file.name} to Supabase storage (${targetBucket})...`, 'info');
+        await StorageService.uploadAndSaveResource(file, resourceId, targetBucket, folder);
         UI.showToast(`Successfully uploaded "${file.name}" and saved to resource!`, 'success');
-        loadContent();
-        loadOverview();
+        await loadContent();
+        await loadOverview();
       } catch (err) {
-        console.error('Failed to upload PDF for resource:', err);
         UI.showToast('Upload failed: ' + err.message, 'error');
       } finally {
-        if (input.parentNode) {
-          document.body.removeChild(input);
-        }
+        if (input.parentNode) document.body.removeChild(input);
       }
     };
-
     input.click();
   }
 
@@ -680,76 +2393,99 @@ const Admin = (function () {
     if (confirm('Are you sure you want to delete this resource? This destructive action cannot be undone.')) {
       await DbService.deleteResource(id);
       UI.showToast('Resource deleted.', 'info');
-      loadContent();
-      loadOverview();
+      await loadContent();
+      await loadOverview();
     }
   }
 
   async function togglePublish(id, isPublished) {
     await DbService.togglePublishResource(id, isPublished);
     UI.showToast(`Resource is now ${isPublished ? 'published' : 'saved as draft'}.`, 'success');
-    loadContent();
-    loadOverview();
+    await loadContent();
+    await loadOverview();
   }
 
-  async function editChapter(id) {
-    const ch = cachedChapters.find(c => c.id === id);
-    if (!ch) return;
+  async function editQuizQuestion(id) {
+    const q = cachedQuizQuestions.find(item => item.id === id);
+    if (!q) return;
 
-    document.getElementById('chapter-modal-title').textContent = 'Edit Chapter';
-    document.getElementById('chap-edit-id').value = ch.id;
-    document.getElementById('chap-subject-select').value = ch.subject_id;
-    document.getElementById('chap-number-input').value = ch.chapter_number;
-    document.getElementById('chap-title-input').value = ch.title;
-    document.getElementById('chap-desc-input').value = ch.description || '';
+    document.getElementById('quiz-modal-title').textContent = 'Edit Quiz Question';
+    document.getElementById('qq-edit-id').value = q.id;
+    document.getElementById('qq-math-preview-box').classList.add('hidden');
 
-    document.getElementById('chapter-modal').showModal();
+    const bSel = document.getElementById('qq-board-select');
+    const cSel = document.getElementById('qq-class-select');
+    const sSel = document.getElementById('qq-subject-select');
+    const chSel = document.getElementById('qq-chapter-select');
+    bSel.value = q.board_id;
+    syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false });
+    cSel.value = q.class_id;
+    syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false });
+    sSel.value = q.subject_id;
+    syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false });
+    chSel.value = q.chapter_id;
+
+    document.getElementById('qq-question-input').value = q.question_text;
+    document.getElementById('qq-option-a').value = q.option_a;
+    document.getElementById('qq-option-b').value = q.option_b;
+    document.getElementById('qq-option-c').value = q.option_c;
+    document.getElementById('qq-option-d').value = q.option_d;
+    document.getElementById('qq-correct-select').value = q.correct_option;
+    document.getElementById('qq-difficulty-select').value = q.difficulty || 'medium';
+    document.getElementById('qq-status-select').value = q.status || 'draft';
+    document.getElementById('qq-explanation-input').value = q.explanation || '';
+
+    document.getElementById('quiz-question-modal').showModal();
   }
 
-  async function deleteChapter(id) {
-    if (confirm('Are you sure you want to delete this chapter? All associated notes and resources will also be removed.')) {
-      await DbService.deleteChapter(id);
-      UI.showToast('Chapter deleted.', 'info');
-      loadChapters();
-      loadOverview();
+  async function toggleQuizStatus(id, nextStatus) {
+    try {
+      await DbService.toggleQuizQuestionStatus(id, nextStatus);
+      UI.showToast(`Question is now ${nextStatus}.`, 'success');
+      await loadQuizQuestions();
+    } catch (err) {
+      UI.showToast('Error updating question status: ' + err.message, 'error');
     }
   }
 
-  async function editSubject(id) {
-    const s = cachedSubjects.find(sub => sub.id === id);
-    if (!s) return;
-
-    document.getElementById('subject-modal-title').textContent = 'Edit Subject';
-    document.getElementById('sub-edit-id').value = s.id;
-    document.getElementById('sub-name-input').value = s.name;
-    document.getElementById('sub-code-input').value = s.code;
-    document.getElementById('sub-desc-input').value = s.description || '';
-
-    document.getElementById('subject-modal').showModal();
-  }
-
-  async function deleteSubject(id) {
-    if (confirm('Are you sure you want to delete this subject? All chapters and study resources under it will be deleted.')) {
-      await DbService.deleteSubject(id);
-      UI.showToast('Subject deleted.', 'info');
-      loadSubjects();
-      loadOverview();
+  async function deleteQuizQuestion(id) {
+    if (confirm('Delete this quiz question permanently?')) {
+      try {
+        await DbService.deleteQuizQuestion(id);
+        UI.showToast('Quiz question deleted.', 'info');
+        await loadQuizQuestions();
+      } catch (err) {
+        UI.showToast('Error deleting question: ' + err.message, 'error');
+      }
     }
   }
 
-  // Self-initialize on DOM ready
   document.addEventListener('DOMContentLoaded', init);
 
   return {
     switchTab,
+    filterClassesByBoard,
+    viewSubjectsForClass,
+    editBoard,
+    toggleBoardActive,
+    deleteBoard,
+    editClass,
+    toggleClassActive,
+    deleteClass,
+    editSubject,
+    deleteSubject,
+    editChapter,
+    deleteChapter,
     editResource,
     uploadPdfForResource,
     deleteResource,
     togglePublish,
-    editChapter,
-    deleteChapter,
-    editSubject,
-    deleteSubject
+    editQuizQuestion,
+    toggleQuizStatus,
+    deleteQuizQuestion,
+    openContactMessageModal,
+    updateMessageStatus,
+    deleteContactMessage
   };
 })();
 

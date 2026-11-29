@@ -16,7 +16,17 @@
   <link rel="stylesheet" href="../css/components.css">
   <link rel="stylesheet" href="../css/admin.css">
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
+  <script>
+    window.MathJax = {
+      tex: {
+        inlineMath: [['$', '$'], ['\\(', '\\)']],
+        displayMath: [['$$', '$$'], ['\\[', '\\]']]
+      },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script async src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js" integrity="sha384-AHAnt9ZhGeHIrydA1Kp1L7FN+2UosbF7RQg6C+9Is/a7kDpQ1684C2iH2VWil6r4" crossorigin="anonymous"></script>
 </head>
 <body class="admin-body">
 
@@ -56,6 +66,17 @@
       <button class="admin-nav-item" data-tab="content">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
         <span>Content Manager</span>
+      </button>
+
+      <button class="admin-nav-item" data-tab="quiz">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span>Quiz Management</span>
+      </button>
+
+      <button class="admin-nav-item" data-tab="messages">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+        <span>Messages</span>
+        <span id="admin-nav-msg-badge" class="badge badge-primary hidden" style="margin-left: auto; font-size: 0.7rem;">0</span>
       </button>
 
       <button class="admin-nav-item" data-tab="uploads">
@@ -154,6 +175,16 @@
               <div class="stat-value" id="stat-published-drafts">0 / 0</div>
             </div>
           </div>
+
+          <div class="stat-card" style="cursor: pointer;" onclick="Admin.switchTab('messages')" title="Open Student Messages Inbox">
+            <div class="stat-icon" style="background: rgba(99, 102, 241, 0.1); color: var(--primary-600);">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+            </div>
+            <div class="stat-info">
+              <h4>New Messages</h4>
+              <div class="stat-value" id="stat-new-messages">0</div>
+            </div>
+          </div>
         </div>
 
         <!-- Recent Uploads & Activity -->
@@ -186,24 +217,58 @@
            TAB 2: Manage Boards & Classes
            ===================================================================== -->
       <section id="tab-boards" class="admin-tab-pane">
-        <div class="table-container">
+        <!-- Education Boards Management -->
+        <div class="table-container" style="margin-top: 0;">
           <div class="table-header-bar">
             <div>
-              <h3 style="font-size: 1.1rem; margin-bottom: 0.25rem;">Curriculum Boards & Classes</h3>
-              <p style="font-size: 0.85rem; color: var(--text-muted);">Manage education boards and active supported classes.</p>
+              <h3 style="font-size: 1.1rem; margin-bottom: 0.25rem;">Education Boards</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">Add, edit, activate/deactivate, and manage education boards dynamically.</p>
             </div>
+            <button class="btn btn-sm btn-primary" id="add-board-btn">+ Add Education Board</button>
           </div>
           <table class="admin-table">
             <thead>
               <tr>
                 <th>Board Name</th>
                 <th>Code</th>
-                <th>Supported Classes</th>
+                <th>Description</th>
+                <th>Classes</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody id="boards-table-body">
+              <!-- Rendered by admin.js -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Classes Management -->
+        <div class="table-container" style="margin-top: 2rem;">
+          <div class="table-header-bar">
+            <div>
+              <h3 style="font-size: 1.1rem; margin-bottom: 0.25rem;">Classes Management</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">Manage classes under each education board and view their subjects.</p>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+              <select id="admin-class-board-filter" class="form-select" style="width: auto; min-width: 220px;">
+                <option value="">All Education Boards</option>
+              </select>
+              <button class="btn btn-sm btn-primary" id="add-class-btn">+ Add Class</button>
+            </div>
+          </div>
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Class Name</th>
+                <th>Code</th>
+                <th>Education Board</th>
+                <th>Subjects</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="classes-table-body">
               <!-- Rendered by admin.js -->
             </tbody>
           </table>
@@ -214,13 +279,31 @@
            TAB 3: Manage Subjects
            ===================================================================== -->
       <section id="tab-subjects" class="admin-tab-pane">
-        <div class="table-container">
+        <div class="subject-filter-bar" style="margin-bottom: 1.5rem;">
+          <div style="display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;">
+            <div>
+              <label for="admin-subject-board-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Board:</label>
+              <select id="admin-subject-board-filter" class="form-select" style="width: auto;">
+                <option value="">All Boards</option>
+              </select>
+            </div>
+            <div>
+              <label for="admin-subject-class-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Class:</label>
+              <select id="admin-subject-class-filter" class="form-select" style="width: auto;">
+                <option value="">All Classes</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-sm btn-primary" id="add-subject-btn">+ Add New Subject</button>
+        </div>
+
+        <div class="table-container" style="margin-top: 0;">
           <div class="table-header-bar">
             <div>
               <h3 style="font-size: 1.1rem; margin-bottom: 0.25rem;">Manage Subjects</h3>
-              <p style="font-size: 0.85rem; color: var(--text-muted);">Class 10 subjects mapped to Maharashtra State Board.</p>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">Subjects scoped by Education Board and Class.</p>
             </div>
-            <button class="btn btn-sm btn-primary" id="add-subject-btn">+ Add New Subject</button>
+            <span class="badge badge-primary" id="admin-subjects-count">0 Subjects</span>
           </div>
           <table class="admin-table">
             <thead>
@@ -228,6 +311,7 @@
                 <th>Order</th>
                 <th>Subject Name</th>
                 <th>Code</th>
+                <th>Board / Class</th>
                 <th>Color / Icon</th>
                 <th>Status</th>
                 <th>Actions</th>
@@ -244,16 +328,30 @@
            TAB 4: Manage Chapters
            ===================================================================== -->
       <section id="tab-chapters" class="admin-tab-pane">
-        <!-- Subject Filter for Chapters -->
+        <!-- Cascading Board -> Class -> Subject Filter for Chapters -->
         <div class="subject-filter-bar" style="margin-bottom: 1.5rem;">
-          <div style="display: flex; align-items: center; gap: 0.75rem;">
-            <label for="admin-chapter-subject-filter" class="font-semibold" style="font-size: 0.9rem;">Filter by Subject:</label>
-            <select id="admin-chapter-subject-filter" class="form-select" style="max-width: 100%;"></select>
+          <div style="display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;">
+            <div>
+              <label for="admin-chapter-board-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Board:</label>
+              <select id="admin-chapter-board-filter" class="form-select" style="width: auto;">
+                <option value="">All Boards</option>
+              </select>
+            </div>
+            <div>
+              <label for="admin-chapter-class-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Class:</label>
+              <select id="admin-chapter-class-filter" class="form-select" style="width: auto;">
+                <option value="">All Classes</option>
+              </select>
+            </div>
+            <div>
+              <label for="admin-chapter-subject-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Subject:</label>
+              <select id="admin-chapter-subject-filter" class="form-select" style="width: auto;"></select>
+            </div>
           </div>
           <button class="btn btn-sm btn-primary" id="add-chapter-btn">+ Add Chapter</button>
         </div>
 
-        <div class="table-container">
+        <div class="table-container" style="margin-top: 0;">
           <div class="table-header-bar">
             <h3 style="font-size: 1.1rem;">Chapters List</h3>
             <span class="badge badge-primary" id="admin-chapters-count">0 Chapters</span>
@@ -281,7 +379,28 @@
       <section id="tab-content" class="admin-tab-pane">
         <!-- Content Filter Bar -->
         <div class="subject-filter-bar">
-          <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;">
+            <div>
+              <label for="admin-content-board-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Board:</label>
+              <select id="admin-content-board-filter" class="form-select" style="width: auto;">
+                <option value="">All Boards</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="admin-content-class-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Class:</label>
+              <select id="admin-content-class-filter" class="form-select" style="width: auto;">
+                <option value="">All Classes</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="admin-content-subject-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Subject:</label>
+              <select id="admin-content-subject-filter" class="form-select" style="width: auto;">
+                <option value="">All Subjects</option>
+              </select>
+            </div>
+
             <div>
               <label for="admin-content-type-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Type:</label>
               <select id="admin-content-type-filter" class="form-select" style="width: auto;">
@@ -294,19 +413,18 @@
                 <option value="pyq_solution">PYQ Solution</option>
               </select>
             </div>
-
-            <div>
-              <label for="admin-content-subject-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Subject:</label>
-              <select id="admin-content-subject-filter" class="form-select" style="max-width: 100%;">
-                <option value="">All Subjects</option>
-              </select>
-            </div>
           </div>
 
-          <button class="btn btn-primary" id="create-resource-btn">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            <span>Create New Study Resource</span>
-          </button>
+          <div style="display: flex; gap: 0.65rem; flex-wrap: wrap;">
+            <button class="btn btn-secondary" id="open-bulk-resource-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Bulk Upload PDFs</span>
+            </button>
+            <button class="btn btn-primary" id="create-resource-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>Create New Study Resource</span>
+            </button>
+          </div>
         </div>
 
         <div class="table-container">
@@ -315,7 +433,7 @@
               <tr>
                 <th>Title</th>
                 <th>Type</th>
-                <th>Subject</th>
+                <th>Board / Class / Subject</th>
                 <th>Chapter</th>
                 <th>Status</th>
                 <th>Actions</th>
@@ -323,6 +441,72 @@
             </thead>
             <tbody id="resources-table-body">
               <!-- Rendered by admin.js -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           TAB 6 (New): Quiz Management
+           ===================================================================== -->
+      <section id="tab-quiz" class="admin-tab-pane">
+        <div class="subject-filter-bar" style="margin-bottom: 1.5rem;">
+          <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; width: 100%;">
+            <select id="admin-quiz-board-filter" class="form-select" style="width: auto; min-width: 170px;">
+              <option value="">All Boards</option>
+            </select>
+            <select id="admin-quiz-class-filter" class="form-select" style="width: auto; min-width: 140px;">
+              <option value="">All Classes</option>
+            </select>
+            <select id="admin-quiz-subject-filter" class="form-select" style="width: auto; min-width: 170px;">
+              <option value="">All Subjects</option>
+            </select>
+            <select id="admin-quiz-chapter-filter" class="form-select" style="width: auto; min-width: 170px;">
+              <option value="">All Chapters</option>
+            </select>
+            <select id="admin-quiz-difficulty-filter" class="form-select" style="width: auto;">
+              <option value="">All Difficulties</option>
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+            <select id="admin-quiz-status-filter" class="form-select" style="width: auto;">
+              <option value="">All Statuses</option>
+              <option value="published">Published</option>
+              <option value="draft">Draft</option>
+            </select>
+            <input type="text" id="admin-quiz-search-input" class="form-control" placeholder="Search questions..." style="flex: 1; min-width: 180px;">
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; width: 100%; justify-content: space-between; margin-top: 0.5rem;">
+            <span class="badge badge-primary" id="admin-quiz-count-badge">0 Questions</span>
+            <div style="display: flex; gap: 0.65rem; flex-wrap: wrap;">
+              <button class="btn btn-secondary" id="open-quiz-bulk-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span>Bulk Upload (CSV / JSON)</span>
+              </button>
+              <button class="btn btn-primary" id="add-quiz-question-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span>+ Add Question</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-container" style="margin-top: 0;">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Question</th>
+                <th>Curriculum & Chapter</th>
+                <th>Difficulty</th>
+                <th>Answer</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="quiz-questions-table-body">
+              <tr><td colspan="6" class="text-center text-muted">Loading quiz question bank...</td></tr>
             </tbody>
           </table>
         </div>
@@ -399,13 +583,55 @@
         </div>
       </section>
 
+      <!-- =====================================================================
+           TAB 8: Contact Messages Inbox
+           ===================================================================== -->
+      <section id="tab-messages" class="admin-tab-pane">
+        <div class="table-container">
+          <div class="table-header-bar">
+            <div>
+              <h3 style="font-size: 1.1rem; margin-bottom: 0.25rem;">Student Contact & Support Inbox</h3>
+              <p style="font-size: 0.85rem; color: var(--text-muted);">View inquiries, content corrections, and new board/subject requests submitted via Contact Us.</p>
+            </div>
+            <div style="display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center;">
+              <select id="admin-msg-status-filter" class="form-select" style="width: auto; padding: 0.45rem 0.75rem; font-size: 0.85rem;">
+                <option value="">All Statuses</option>
+                <option value="new">New</option>
+                <option value="reviewed">Reviewed</option>
+                <option value="resolved">Resolved</option>
+              </select>
+              <input type="search" id="admin-msg-search-input" class="form-control" placeholder="Search name, email, topic..." style="width: 220px; padding: 0.45rem 0.75rem; font-size: 0.85rem;">
+              <button type="button" id="admin-msg-refresh-btn" class="btn btn-sm btn-outline">Refresh</button>
+            </div>
+          </div>
+
+          <div style="overflow-x: auto;">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Sender</th>
+                  <th>Category & Context</th>
+                  <th>Message</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admin-messages-table-body">
+                <tr><td colspan="6" class="text-center text-muted">Loading messages...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
     </div>
   </main>
 
   <!-- =====================================================================
        MODAL 1: Resource Editor Dialog (Create / Edit)
        ===================================================================== -->
-  <dialog id="resource-modal" class="modal" style="max-width: 680px;">
+  <dialog id="resource-modal" class="modal" style="max-width: 720px;">
     <div class="modal-header">
       <h3 id="resource-modal-title">Create Study Resource</h3>
       <button class="btn btn-sm btn-ghost" onclick="document.getElementById('resource-modal').close()">&times;</button>
@@ -414,6 +640,20 @@
       <input type="hidden" id="res-edit-id">
       
       <div class="modal-body">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <!-- Board -->
+          <div class="form-group">
+            <label for="res-board-select" class="form-label">Education Board *</label>
+            <select id="res-board-select" class="form-select" required></select>
+          </div>
+
+          <!-- Class -->
+          <div class="form-group">
+            <label for="res-class-select" class="form-label">Class *</label>
+            <select id="res-class-select" class="form-select" required></select>
+          </div>
+        </div>
+
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
           <!-- Resource Type -->
           <div class="form-group">
@@ -525,6 +765,16 @@
     <form id="chapter-modal-form">
       <input type="hidden" id="chap-edit-id">
       <div class="modal-body">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label for="chap-board-select" class="form-label">Education Board *</label>
+            <select id="chap-board-select" class="form-select" required></select>
+          </div>
+          <div class="form-group">
+            <label for="chap-class-select" class="form-label">Class *</label>
+            <select id="chap-class-select" class="form-select" required></select>
+          </div>
+        </div>
         <div class="form-group">
           <label for="chap-subject-select" class="form-label">Subject *</label>
           <select id="chap-subject-select" class="form-select" required></select>
@@ -560,24 +810,417 @@
     <form id="subject-modal-form">
       <input type="hidden" id="sub-edit-id">
       <div class="modal-body">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label for="sub-board-select" class="form-label">Education Board *</label>
+            <select id="sub-board-select" class="form-select" required></select>
+          </div>
+          <div class="form-group">
+            <label for="sub-class-select" class="form-label">Class *</label>
+            <select id="sub-class-select" class="form-select" required></select>
+          </div>
+        </div>
         <div class="form-group">
           <label for="sub-name-input" class="form-label">Subject Name *</label>
           <input type="text" id="sub-name-input" class="form-control" required placeholder="e.g. Mathematics Part 1 (Algebra)">
         </div>
-        <div class="form-group">
-          <label for="sub-code-input" class="form-label">Subject Code *</label>
-          <input type="text" id="sub-code-input" class="form-control" required placeholder="MATH1">
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label for="sub-code-input" class="form-label">Subject Code *</label>
+            <input type="text" id="sub-code-input" class="form-control" required placeholder="MATH1">
+          </div>
+          <div class="form-group">
+            <label for="sub-order-input" class="form-label">Order</label>
+            <input type="number" id="sub-order-input" class="form-control" min="0" value="1">
+          </div>
+          <div class="form-group">
+            <label for="sub-color-input" class="form-label">Accent Color</label>
+            <input type="text" id="sub-color-input" class="form-control" value="#4f46e5" placeholder="#4f46e5">
+          </div>
         </div>
         <div class="form-group">
           <label for="sub-desc-input" class="form-label">Description</label>
           <textarea id="sub-desc-input" class="form-control" rows="2" placeholder="Subject overview..."></textarea>
         </div>
+        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.9rem;">
+          <input type="checkbox" id="sub-active-checkbox" checked>
+          <span style="font-weight: 600;">Active (visible to students)</span>
+        </label>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" onclick="document.getElementById('subject-modal').close()">Cancel</button>
         <button type="submit" class="btn btn-primary">Save Subject</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- =====================================================================
+       MODAL 4: Education Board Editor Dialog
+       ===================================================================== -->
+  <dialog id="board-modal" class="modal">
+    <div class="modal-header">
+      <h3 id="board-modal-title">Add Education Board</h3>
+      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('board-modal').close()">&times;</button>
+    </div>
+    <form id="board-modal-form">
+      <input type="hidden" id="board-edit-id">
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="board-name-input" class="form-label">Board Name *</label>
+          <input type="text" id="board-name-input" class="form-control" required placeholder="e.g. Maharashtra State Board, CBSE, ICSE">
+        </div>
+        <div class="form-group">
+          <label for="board-code-input" class="form-label">Board Code * (Unique)</label>
+          <input type="text" id="board-code-input" class="form-control" required placeholder="e.g. MSBSHSE, CBSE, ICSE">
+        </div>
+        <div class="form-group">
+          <label for="board-desc-input" class="form-label">Description</label>
+          <textarea id="board-desc-input" class="form-control" rows="2" placeholder="Brief description of the education board..."></textarea>
+        </div>
+        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.9rem;">
+          <input type="checkbox" id="board-active-checkbox" checked>
+          <span style="font-weight: 600;">Active (selectable by students)</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('board-modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="save-board-submit-btn">Save Board</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =====================================================================
+       MODAL 5: Class Editor Dialog
+       ===================================================================== -->
+  <dialog id="class-modal" class="modal">
+    <div class="modal-header">
+      <h3 id="class-modal-title">Add Class</h3>
+      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('class-modal').close()">&times;</button>
+    </div>
+    <form id="class-modal-form">
+      <input type="hidden" id="class-edit-id">
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="class-board-select" class="form-label">Education Board *</label>
+          <select id="class-board-select" class="form-select" required></select>
+        </div>
+        <div class="form-group">
+          <label for="class-name-input" class="form-label">Class Name *</label>
+          <input type="text" id="class-name-input" class="form-control" required placeholder="e.g. Class 10, Class 9, Class 12">
+        </div>
+        <div class="form-group">
+          <label for="class-code-input" class="form-label">Class Code * (Unique per board)</label>
+          <input type="text" id="class-code-input" class="form-control" required placeholder="e.g. 10, 9, 12">
+        </div>
+        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.9rem;">
+          <input type="checkbox" id="class-active-checkbox" checked>
+          <span style="font-weight: 600;">Active (selectable by students)</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('class-modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="save-class-submit-btn">Save Class</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =====================================================================
+       MODAL 6: Quiz Question Editor Dialog
+       ===================================================================== -->
+  <dialog id="quiz-question-modal" class="modal" style="max-width: 760px;">
+    <div class="modal-header">
+      <h3 id="quiz-modal-title">Add Quiz Question</h3>
+      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('quiz-question-modal').close()">&times;</button>
+    </div>
+    <form id="quiz-question-form">
+      <input type="hidden" id="qq-edit-id">
+      <div class="modal-body">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label for="qq-board-select" class="form-label">Education Board *</label>
+            <select id="qq-board-select" class="form-select" required></select>
+          </div>
+          <div class="form-group">
+            <label for="qq-class-select" class="form-label">Class *</label>
+            <select id="qq-class-select" class="form-select" required></select>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label for="qq-subject-select" class="form-label">Subject *</label>
+            <select id="qq-subject-select" class="form-select" required></select>
+          </div>
+          <div class="form-group">
+            <label for="qq-chapter-select" class="form-label">Chapter *</label>
+            <select id="qq-chapter-select" class="form-select" required></select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="qq-question-input" class="form-label">
+            <span>Question Text * (Supports Unicode & LaTeX e.g. $x^2 + 5x = 0$)</span>
+            <button type="button" id="qq-preview-math-btn" class="btn btn-sm btn-ghost" style="padding: 0.15rem 0.5rem;">Preview Math</button>
+          </label>
+          <textarea id="qq-question-input" class="form-control" rows="3" required placeholder="Enter the MCQ question..."></textarea>
+          <div id="qq-math-preview-box" class="hidden" style="margin-top: 0.5rem; padding: 0.75rem; border-radius: var(--radius-sm); background: var(--bg-surface-muted); border: 1px solid var(--border-subtle); font-size: 0.92rem;"></div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label for="qq-option-a" class="form-label">Option A *</label>
+            <input type="text" id="qq-option-a" class="form-control" required placeholder="Option A">
+          </div>
+          <div class="form-group">
+            <label for="qq-option-b" class="form-label">Option B *</label>
+            <input type="text" id="qq-option-b" class="form-control" required placeholder="Option B">
+          </div>
+          <div class="form-group">
+            <label for="qq-option-c" class="form-label">Option C *</label>
+            <input type="text" id="qq-option-c" class="form-control" required placeholder="Option C">
+          </div>
+          <div class="form-group">
+            <label for="qq-option-d" class="form-label">Option D *</label>
+            <input type="text" id="qq-option-d" class="form-control" required placeholder="Option D">
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label for="qq-correct-select" class="form-label">Correct Option *</label>
+            <select id="qq-correct-select" class="form-select" required>
+              <option value="A">Option A</option>
+              <option value="B">Option B</option>
+              <option value="C">Option C</option>
+              <option value="D">Option D</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="qq-difficulty-select" class="form-label">Difficulty *</label>
+            <select id="qq-difficulty-select" class="form-select" required>
+              <option value="easy">Easy</option>
+              <option value="medium" selected>Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="qq-status-select" class="form-label">Question Status *</label>
+            <select id="qq-status-select" class="form-select" required>
+              <option value="draft">Draft</option>
+              <option value="published">Published</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="qq-explanation-input" class="form-label">Explanation (Optional)</label>
+          <textarea id="qq-explanation-input" class="form-control" rows="2" placeholder="Step-by-step reasoning shown to students after quiz submission..."></textarea>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('quiz-question-modal').close()">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="save-qq-submit-btn">Save Question</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =====================================================================
+       MODAL 7: Bulk Upload Quiz Questions (CSV / JSON)
+       ===================================================================== -->
+  <dialog id="quiz-bulk-modal" class="modal" style="max-width: 820px;">
+    <div class="modal-header">
+      <h3>Bulk Upload Quiz Questions (CSV / JSON)</h3>
+      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('quiz-bulk-modal').close()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size: 0.875rem; margin-bottom: 1rem;">
+        Upload a <code>.csv</code> or <code>.json</code> file containing MCQ questions. Rows can specify <code>subject_code</code> & <code>chapter_number</code> (or UUIDs), or inherit the fallback curriculum selected below.
+      </p>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.75rem; margin-bottom: 1rem;">
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="bulk-board-select" class="form-label">Default Board *</label>
+          <select id="bulk-board-select" class="form-select"></select>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="bulk-class-select" class="form-label">Default Class *</label>
+          <select id="bulk-class-select" class="form-select"></select>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="bulk-subject-select" class="form-label">Default Subject</label>
+          <select id="bulk-subject-select" class="form-select"></select>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="bulk-chapter-select" class="form-label">Default Chapter</label>
+          <select id="bulk-chapter-select" class="form-select"></select>
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem;">
+        <input type="file" id="quiz-bulk-file-input" accept=".csv,.json,text/csv,application/json" style="flex: 1;">
+        <button type="button" id="download-csv-template-btn" class="btn btn-sm btn-outline">Download CSV Template</button>
+        <button type="button" id="download-json-template-btn" class="btn btn-sm btn-outline">Download JSON Template</button>
+      </div>
+
+      <div style="margin-bottom: 1rem;">
+        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.9rem;">
+          <input type="checkbox" id="bulk-publish-checkbox">
+          <span style="font-weight: 600;">Publish imported questions immediately (unchecked = save as Draft)</span>
+        </label>
+      </div>
+
+      <div id="bulk-validation-summary" class="hidden" style="margin-bottom: 0.75rem; font-size: 0.875rem;"></div>
+
+      <div id="bulk-preview-container" class="hidden" style="max-height: 280px; overflow: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-md);">
+        <table class="admin-table" style="font-size: 0.82rem;">
+          <thead>
+            <tr>
+              <th>Row</th>
+              <th>Question</th>
+              <th>Ans</th>
+              <th>Chapter</th>
+              <th>Validation Status</th>
+            </tr>
+          </thead>
+          <tbody id="bulk-preview-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="document.getElementById('quiz-bulk-modal').close()">Cancel</button>
+      <button type="button" class="btn btn-primary" id="bulk-import-submit-btn" disabled>Import Valid Questions</button>
+    </div>
+  </dialog>
+
+  <!-- =====================================================================
+       MODAL 8: Bulk PDF Resource Uploader (Multi-File + Auto-Mapping)
+       ===================================================================== -->
+  <dialog id="bulk-resource-modal" class="modal" style="max-width: 920px;">
+    <div class="modal-header">
+      <h3>Bulk Upload Study PDFs</h3>
+      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('bulk-resource-modal').close()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size: 0.875rem; margin-bottom: 1rem; color: var(--text-secondary);">
+        Select your <strong>Board, Class, Subject, and Resource Type</strong> once, then drop multiple PDFs. Titles, chapter numbers (e.g. <code>Ch_03</code>), and exam years (e.g. <code>2024</code>) are detected automatically from filenames.
+      </p>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 0.75rem; margin-bottom: 1rem;">
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="bulk-res-board-select" class="form-label">Education Board *</label>
+          <select id="bulk-res-board-select" class="form-select"></select>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="bulk-res-class-select" class="form-label">Class *</label>
+          <select id="bulk-res-class-select" class="form-select"></select>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="bulk-res-subject-select" class="form-label">Subject *</label>
+          <select id="bulk-res-subject-select" class="form-select"></select>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label for="bulk-res-type-select" class="form-label">Resource Type *</label>
+          <select id="bulk-res-type-select" class="form-select">
+            <option value="textbook">TextBook</option>
+            <option value="notes" selected>Notes</option>
+            <option value="short_notes">Short Notes</option>
+            <option value="pyq">PYQ (Year Paper)</option>
+            <option value="chapterwise_pyq">Chapterwise PYQ</option>
+            <option value="pyq_solution">PYQ Solution</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 1.5rem; flex-wrap: wrap; margin-bottom: 1rem;">
+        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.9rem;">
+          <input type="checkbox" id="bulk-res-publish-checkbox" checked>
+          <span style="font-weight: 600;">Publish to Students immediately</span>
+        </label>
+        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.9rem;">
+          <input type="checkbox" id="bulk-res-download-checkbox" checked>
+          <span>Allow Download</span>
+        </label>
+      </div>
+
+      <div class="dropzone" id="bulk-res-dropzone" style="padding: 1.5rem 1rem; margin-bottom: 1rem;">
+        <div style="font-weight: 700; margin-bottom: 0.25rem;">Drag & drop multiple PDF files here</div>
+        <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 0.75rem;">Up to 25 MB per PDF. Titles & chapters auto-fill from filenames.</p>
+        <input type="file" id="bulk-res-file-input" accept="application/pdf" multiple style="display: none;">
+        <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('bulk-res-file-input').click()">
+          Choose Multiple PDFs
+        </button>
+      </div>
+
+      <div id="bulk-res-progress-wrap" class="hidden" style="margin-bottom: 1rem;">
+        <div style="display: flex; justify-content: space-between; font-size: 0.85rem; font-weight: 600;">
+          <span id="bulk-res-progress-label">Uploading...</span>
+          <span id="bulk-res-progress-pct">0%</span>
+        </div>
+        <div class="upload-progress-bar">
+          <div class="upload-progress-fill" id="bulk-res-progress-fill"></div>
+        </div>
+      </div>
+
+      <div id="bulk-res-preview-container" class="hidden" style="max-height: 300px; overflow: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-md);">
+        <table class="admin-table" style="font-size: 0.82rem;">
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Resource Title *</th>
+              <th>Chapter (Auto)</th>
+              <th>Year</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="bulk-res-preview-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <span id="bulk-res-summary-badge" class="badge badge-secondary" style="margin-right: auto;">0 PDFs queued</span>
+      <button type="button" class="btn btn-secondary" onclick="document.getElementById('bulk-resource-modal').close()">Close</button>
+      <button type="button" class="btn btn-primary" id="bulk-res-submit-btn" disabled>Upload & Save All PDFs</button>
+    </div>
+  </dialog>
+
+  <!-- =====================================================================
+       MODAL: Contact Message Detail Dialog
+       ===================================================================== -->
+  <dialog id="contact-message-modal" class="modal" style="max-width: 640px;">
+    <div class="modal-header">
+      <h3 id="msg-modal-topic">Contact Message</h3>
+      <button type="button" class="btn btn-sm btn-ghost" onclick="document.getElementById('contact-message-modal').close()">&times;</button>
+    </div>
+    <div class="modal-body" style="display: flex; flex-direction: column; gap: 1rem;">
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; padding: 0.85rem 1rem; border-radius: var(--radius-md); background: var(--bg-surface-muted); border: 1px solid var(--border-subtle); font-size: 0.88rem;">
+        <div><strong>From:</strong> <span id="msg-modal-sender"></span></div>
+        <div><strong>Email:</strong> <span id="msg-modal-email"></span></div>
+        <div><strong>Board / Class:</strong> <span id="msg-modal-board"></span></div>
+        <div><strong>Submitted:</strong> <span id="msg-modal-date"></span></div>
+      </div>
+
+      <div>
+        <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.4rem;">MESSAGE</div>
+        <div id="msg-modal-body" style="padding: 1rem; border-radius: var(--radius-md); background: var(--bg-body); border: 1px solid var(--border-subtle); white-space: pre-wrap; line-height: 1.65; color: var(--text-primary); font-size: 0.94rem; max-height: 280px; overflow-y: auto;"></div>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+        <label for="msg-modal-status-select" class="form-label" style="margin: 0;">Update Status:</label>
+        <select id="msg-modal-status-select" class="form-select" style="width: auto; min-width: 150px;">
+          <option value="new">New</option>
+          <option value="reviewed">Reviewed</option>
+          <option value="resolved">Resolved</option>
+        </select>
+        <a id="msg-modal-mailto-link" href="#" class="btn btn-sm btn-outline" style="margin-left: auto;">Reply via Email &rarr;</a>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" id="msg-modal-delete-btn" class="btn btn-sm btn-ghost" style="color: var(--danger-500); margin-right: auto;">Delete Message</button>
+      <button type="button" class="btn btn-secondary" onclick="document.getElementById('contact-message-modal').close()">Close</button>
+      <button type="button" id="msg-modal-save-status-btn" class="btn btn-primary">Save Status</button>
+    </div>
   </dialog>
 
   <script src="../js/config.js"></script>

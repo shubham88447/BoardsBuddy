@@ -18,7 +18,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const container = document.getElementById('short-notes-container');
 
   try {
-    const subjects = await DbService.getSubjects();
+    const ctx = await DbService.getActiveSelectionContext();
+    const subjects = await DbService.getSubjects(ctx.boardId, ctx.classId);
 
     // Populate Dropdown
     dropdown.innerHTML = '<option value="">Choose a subject</option>';
@@ -28,6 +29,22 @@ document.addEventListener('DOMContentLoaded', async () => {
       opt.textContent = sub.name;
       dropdown.appendChild(opt);
     });
+
+    if (subjects.length === 0) {
+      promptBox.innerHTML = `
+        <div class="selection-card-header">
+          <div class="icon-circle">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          </div>
+          <h2>Coming Soon</h2>
+          <p>Study materials for this board and class are coming soon.</p>
+          <a href="select.html" class="btn btn-sm btn-primary" style="margin-top: 1rem;">Switch Board / Class</a>
+        </div>
+      `;
+      promptBox.classList.remove('hidden');
+      container.classList.add('hidden');
+      return;
+    }
 
     async function selectSubject(subjectId) {
       if (!subjectId) {
@@ -73,14 +90,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         const matchingSN = shortNotesResources.find(n => n.chapter_id === ch.id);
         const hasShortNotes = !!matchingSN;
         const targetUrl = hasShortNotes
-          ? `viewer.html?subjectId=${subjectId}&chapterId=${ch.id}&type=short_notes&resourceId=${matchingSN.id}`
-          : `viewer.html?subjectId=${subjectId}&chapterId=${ch.id}&type=short_notes`;
+          ? `viewer.html?subjectId=${encodeURIComponent(subjectId)}&chapterId=${encodeURIComponent(ch.id)}&type=short_notes&resourceId=${encodeURIComponent(matchingSN.id)}`
+          : `viewer.html?subjectId=${encodeURIComponent(subjectId)}&chapterId=${encodeURIComponent(ch.id)}&type=short_notes`;
 
         return `
           <div class="chapter-card" style="border-top: 4px solid var(--warning-500);">
             <div class="chapter-card-header">
               <span class="chapter-number-badge" style="background: var(--warning-50); color: #92400e;">
-                Formula Sheet • Ch ${ch.chapter_number}
+                Formula Sheet • Ch ${UI.escapeHtml(ch.chapter_number)}
               </span>
               <span class="status-indicator">
                 <span class="status-dot ${hasShortNotes ? '' : 'coming-soon'}"></span>
@@ -89,8 +106,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 </span>
               </span>
             </div>
-            <h3>${ch.title}</h3>
-            <p>${ch.description || 'Important formulas, key definitions, theorems, and exam points.'}</p>
+            <h3>${UI.escapeHtml(ch.title)}</h3>
+            <p>${UI.escapeHtml(ch.description || 'Important formulas, key definitions, theorems, and exam points.')}</p>
             <div class="chapter-card-footer">
               <span style="display: flex; align-items: center; gap: 0.35rem; color: var(--text-muted);">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
@@ -129,6 +146,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   } catch (err) {
     console.error('Error loading short notes:', err);
-    loading.innerHTML = `<div class="form-error">Error: ${err.message}</div>`;
+    loading.innerHTML = `<div class="form-error">Error: ${UI.escapeHtml(err.message)}</div>`;
   }
 });

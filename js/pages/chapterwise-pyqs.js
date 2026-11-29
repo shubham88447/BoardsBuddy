@@ -18,7 +18,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const container = document.getElementById('ch-pyqs-container');
 
   try {
-    const subjects = await DbService.getSubjects();
+    const ctx = await DbService.getActiveSelectionContext();
+    const subjects = await DbService.getSubjects(ctx.boardId, ctx.classId);
 
     dropdown.innerHTML = '<option value="">Choose a subject</option>';
     subjects.forEach(sub => {
@@ -27,6 +28,22 @@ document.addEventListener('DOMContentLoaded', async () => {
       opt.textContent = sub.name;
       dropdown.appendChild(opt);
     });
+
+    if (subjects.length === 0) {
+      promptBox.innerHTML = `
+        <div class="selection-card-header">
+          <div class="icon-circle">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/></svg>
+          </div>
+          <h2>Coming Soon</h2>
+          <p>Study materials for this board and class are coming soon.</p>
+          <a href="select.html" class="btn btn-sm btn-primary" style="margin-top: 1rem;">Switch Board / Class</a>
+        </div>
+      `;
+      promptBox.classList.remove('hidden');
+      container.classList.add('hidden');
+      return;
+    }
 
     async function selectSubject(subjectId) {
       if (!subjectId) {
@@ -71,8 +88,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           <div style="margin-bottom: 2.5rem;">
             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; border-bottom: 2px solid var(--border-subtle); padding-bottom: 0.5rem;">
               <h2 style="font-size: 1.3rem; display: flex; align-items: center; gap: 0.65rem;">
-                <span class="chapter-number-badge">Ch ${ch.chapter_number}</span>
-                <span>${ch.title}</span>
+                <span class="chapter-number-badge">Ch ${UI.escapeHtml(ch.chapter_number)}</span>
+                <span>${UI.escapeHtml(ch.title)}</span>
               </h2>
               <span class="badge badge-secondary">${chQuestions.length} PYQ${chQuestions.length === 1 ? '' : 's'}</span>
             </div>
@@ -91,16 +108,16 @@ document.addEventListener('DOMContentLoaded', async () => {
                   const viewerUrl = `viewer.html?resourceId=${encodeURIComponent(q.id)}&type=chapterwise_pyq&subjectId=${encodeURIComponent(subjectId)}&chapterId=${encodeURIComponent(ch.id)}`;
 
                   return `
-                  <div class="question-item" id="q-${q.id}">
+                  <div class="question-item" id="q-${UI.escapeHtml(q.id)}">
                     <div class="question-header">
                       <div style="flex: 1;">
                         <div class="question-meta">
-                          <span class="badge badge-warning">SSC ${q.year || 'Board'}</span>
-                          <span class="badge badge-primary">${q.marks ? q.marks + ' Marks' : 'Question'}</span>
-                          ${q.topic ? `<span class="badge badge-secondary">${q.topic}</span>` : ''}
+                          <span class="badge badge-warning">Exam ${UI.escapeHtml(q.year || 'Board')}</span>
+                          <span class="badge badge-primary">${q.marks ? UI.escapeHtml(q.marks) + ' Marks' : 'Question'}</span>
+                          ${q.topic ? `<span class="badge badge-secondary">${UI.escapeHtml(q.topic)}</span>` : ''}
                         </div>
                         <div class="question-title">
-                          ${q.title}
+                          ${UI.escapeHtml(q.title)}
                         </div>
                       </div>
                       <div style="display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end;">
@@ -117,14 +134,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                       </div>
                     </div>
                     <div class="question-body">
-                      ${q.description ? `<p style="margin-bottom: 0.75rem; color: var(--text-secondary);">${q.description}</p>` : ''}
+                      ${q.description ? `<p style="margin-bottom: 0.75rem; color: var(--text-secondary);">${UI.escapeHtml(q.description)}</p>` : ''}
                       ${q.content_text ? `
                         <div style="background: var(--bg-surface); padding: 1rem; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); margin-bottom: 0.75rem;">
                           ${UI.formatContent(q.content_text)}
                         </div>
                       ` : ''}
                       <div style="display: flex; gap: 0.75rem; margin-top: 0.75rem; flex-wrap: wrap;">
-                        <a href="pyq-solutions.html?subjectId=${subjectId}#sol-${q.id}" class="btn btn-sm btn-secondary">
+                        <a href="pyq-solutions.html?subjectId=${encodeURIComponent(subjectId)}#sol-${encodeURIComponent(q.id)}" class="btn btn-sm btn-secondary">
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
                           <span>View Step-by-Step Solution</span>
                         </a>
@@ -169,6 +186,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   } catch (err) {
     console.error('Error loading chapterwise PYQs:', err);
-    loading.innerHTML = `<div class="form-error">Error: ${err.message}</div>`;
+    loading.innerHTML = `<div class="form-error">Error: ${UI.escapeHtml(err.message)}</div>`;
   }
 });

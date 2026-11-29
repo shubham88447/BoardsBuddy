@@ -1,254 +1,593 @@
 /**
  * BoardsBuddy - Storage Service
- * Handles uploading PDFs, images, and worksheets to Supabase Storage with validation and progress tracking.
+ * Handles file validation (MIME + magic-byte signature verification),
+ * separation between public (public-materials, chapter-thumbnails) and
+ * private (study-materials) Supabase Storage buckets, authenticated downloads,
+ * and short-lived signed URLs for restricted materials.
  */
 
 const StorageService = (function () {
+  const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
+  const MAX_THUMBNAIL_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+  const ALLOWED_PDF_MIME_TYPES = ['application/pdf'];
+  const ALLOWED_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+  const PRIVATE_SIGNED_URL_TTL_SECONDS = 300; // 5 minutes
+
   function getBridge() {
-    return window.BoardsBuddyClient || null;
+    return window.BoardsBuddyClient;
   }
 
   function getConfig() {
-    return window.BOARDSBUDDY_CONFIG || {};
+    return (getBridge()?.getConfig?.() || window.BOARDSBUDDY_CONFIG || {});
   }
 
-  const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
-  const ALLOWED_MIME_TYPES = [
-    'application/pdf',
-    'image/png',
-    'image/jpeg',
-    'image/jpg',
-    'image/webp'
-  ];
+  function getBuckets() {
+    const b = getConfig().STORAGE_BUCKETS || {};
+    return {
+      PUBLIC_MATERIALS: b.PUBLIC_MATERIALS || 'public-materials',
+      MATERIALS: b.MATERIALS || 'study-materials',
+      THUMBNAILS: b.THUMBNAILS || 'chapter-thumbnails'
+    };
+  }
 
   /**
-   * Validate file size and MIME type
+   * Maps a resource type to its target bucket.
+   * Textbooks live in public-materials; login-protected materials live in private study-materials.
    */
-  function validateFile(file) {
-    if (!file) throw new Error('No file provided.');
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      throw new Error(`File is too large (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximum allowed size is 25 MB.`);
+  function getBucketForResourceType(type) {
+    const buckets = getBuckets();
+    const normalized = String(type || '').toLowerCase().trim();
+    if (normalized === 'textbook') {
+      return buckets.PUBLIC_MATERIALS;
     }
-    if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-      throw new Error(`Invalid file type (${file.type}). Allowed types are PDF, PNG, JPG, and WEBP.`);
+    return buckets.MATERIALS;
+  }
+
+  function isPublicBucket(bucketName) {
+    const buckets = getBuckets();
+    return bucketName === buckets.PUBLIC_MATERIALS || bucketName === buckets.THUMBNAILS;
+  }
+
+  function safeHttpUrl(rawUrl) {
+    if (window.UI && typeof window.UI.safeHttpUrl === 'function') {
+      return window.UI.safeHttpUrl(rawUrl);
     }
+    if (!rawUrl || typeof rawUrl !== 'string') return '';
+    try {
+      const parsed = new URL(rawUrl.trim(), typeof window !== 'undefined' ? window.location.origin : 'https://boardsbuddy.vercel.app');
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.href;
+      }
+      return '';
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Synchronous metadata validation for size, MIME type, and safe filename.
+   */
+  function validateFile(file, options = {}) {
+    if (!file) {
+      throw new Error('No file selected.');
+    }
+
+    const buckets = getBuckets();
+    const isThumbnailBucket = options.bucketName === buckets.THUMBNAILS;
+    const maxBytes = options.maxBytes || (isThumbnailBucket ? MAX_THUMBNAIL_SIZE_BYTES : MAX_FILE_SIZE_BYTES);
+    const allowedMimeTypes = options.allowedMimeTypes || (isThumbnailBucket ? ALLOWED_IMAGE_MIME_TYPES : ALLOWED_PDF_MIME_TYPES);
+
+    if (typeof file.size !== 'number' || file.size <= 0) {
+      throw new Error('Selected file is empty or corrupted.');
+    }
+
+    if (file.size > maxBytes) {
+      const maxMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+      throw new Error(`File size (${sizeMb} MB) exceeds the maximum allowed limit of ${maxMb} MB.`);
+    }
+
+    const fileName = String(file.name || '').toLowerCase();
+    const fileType = String(file.type || '').toLowerCase();
+
+    if (isThumbnailBucket) {
+      const validImageExt = /\.(png|jpe?g|webp)$/i.test(fileName);
+      if (!allowedMimeTypes.includes(fileType) && !validImageExt) {
+        throw new Error('Only PNG, JPEG, and WEBP image files are permitted for thumbnails.');
+      }
+    } else {
+      const validPdfExt = fileName.endsWith('.pdf');
+      if (!allowedMimeTypes.includes(fileType) && !validPdfExt) {
+        throw new Error('Only PDF (.pdf) documents are allowed.');
+      }
+    }
+
     return true;
   }
 
   /**
-   * Upload file to Supabase Storage bucket
+   * Async magic-byte signature validation to block spoofed extensions/MIME types.
+   */
+  async function validateFileSignature(file, options = {}) {
+    validateFile(file, options);
+
+    if (typeof file.slice !== 'function') {
+      throw new Error('Browser file slicing API is unavailable to verify file signature.');
+    }
+
+    const slice = file.slice(0, 16);
+    if (!slice || typeof slice.arrayBuffer !== 'function') {
+      throw new Error('Unable to read file header bytes for verification.');
+    }
+
+    const buffer = await slice.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    if (bytes.length < 4) {
+      throw new Error('File header is too short or corrupted.');
+    }
+
+    // Reject obvious HTML/executable polyglot headers upfront
+    const ascii = Array.from(bytes).map(b => (b >= 32 && b <= 126 ? String.fromCharCode(b) : ' ')).join('').toLowerCase();
+    if (ascii.includes('<html') || ascii.includes('<scri') || ascii.includes('<!doc') || (bytes[0] === 0x4d && bytes[1] === 0x5a)) {
+      throw new Error('Security check failed: executable or HTML payload rejected.');
+    }
+
+    const buckets = getBuckets();
+    const isThumbnailBucket = options.bucketName === buckets.THUMBNAILS;
+
+    if (isThumbnailBucket) {
+      const isPng = bytes.length >= 8 &&
+        bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+        bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+      const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+      const isWebp = bytes.length >= 12 &&
+        bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+        bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+
+      if (!isPng && !isJpeg && !isWebp) {
+        throw new Error('Invalid image file signature. Only authentic PNG, JPEG, or WEBP files are allowed.');
+      }
+      return isPng ? 'image/png' : (isJpeg ? 'image/jpeg' : 'image/webp');
+    }
+
+    // Check PDF magic bytes (%PDF-) allowing at most tiny leading UTF-8 BOM (EF BB BF)
+    const startsAtZero = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
+    const startsAfterBom = bytes.length >= 8 &&
+      bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf &&
+      bytes[3] === 0x25 && bytes[4] === 0x50 && bytes[5] === 0x44 && bytes[6] === 0x46 && bytes[7] === 0x2d;
+
+    if (!startsAtZero && !startsAfterBom) {
+      throw new Error('Invalid PDF file signature. The uploaded file does not start with a valid %PDF- header.');
+    }
+
+    return 'application/pdf';
+  }
+
+  function generateRandomToken() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+    }
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const arr = new Uint8Array(6);
+      crypto.getRandomValues(arr);
+      return Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
+    }
+    return Math.random().toString(36).slice(2, 10);
+  }
+
+  /**
+   * Upload a validated file to Supabase Storage using unique paths and upsert: false.
+   * For public buckets (public-materials, chapter-thumbnails), returns full publicUrl.
+   * For private buckets (study-materials), NEVER stores or generates permanent public URLs;
+   * stores normalized "bucket/path" reference instead.
    */
   async function uploadFile(file, bucketName = null, folder = 'uploads') {
-    validateFile(file);
-
-    const cfg = getConfig();
-    const bucket = bucketName || cfg.STORAGE_BUCKETS?.MATERIALS || 'study-materials';
     const b = getBridge();
+    const buckets = getBuckets();
+    const targetBucket = bucketName || buckets.MATERIALS;
 
-    // Sanitize filename
-    const cleanFileName = file.name.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const path = `${folder}/${Date.now()}_${cleanFileName}`;
+    validateFile(file, { bucketName: targetBucket });
+
+    const cleanFolder = String(folder || 'uploads')
+      .replace(/\\/g, '/')
+      .replace(/\.\./g, '')
+      .replace(/[^a-zA-Z0-9/_-]/g, '')
+      .replace(/^\/+|\/+$/g, '') || 'uploads';
+
+    const cleanFileName = String(file.name || 'document.pdf')
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .replace(/^\.+/, '');
+
+    const uniqueName = `${Date.now()}_${generateRandomToken()}_${cleanFileName}`;
+    const filePath = cleanFolder ? `${cleanFolder}/${uniqueName}` : uniqueName;
 
     if (b && b.isLive()) {
+      // Enforce admin verification before uploading
+      if (window.AuthService && typeof window.AuthService.checkIsAdmin === 'function') {
+        const isAdmin = await window.AuthService.checkIsAdmin();
+        if (!isAdmin) {
+          throw new Error('Administrator privileges are required to upload study materials.');
+        }
+      }
+
+      const verifiedMimeType = await validateFileSignature(file, { bucketName: targetBucket });
+
       const { data, error } = await b.client.storage
-        .from(bucket)
-        .upload(path, file, {
-          cacheControl: '3600',
-          upsert: true
+        .from(targetBucket)
+        .upload(filePath, file, {
+          cacheControl: isPublicBucket(targetBucket) ? '3600' : '60',
+          upsert: false,
+          contentType: verifiedMimeType
         });
 
-      if (error) throw error;
+      if (error) {
+        console.error('Supabase Storage Upload Error:', error);
+        throw new Error(`Storage upload failed: ${error.message || 'Check bucket permissions'}`);
+      }
 
-      // Retrieve public URL
-      const { data: urlData } = b.client.storage.from(bucket).getPublicUrl(path);
+      const storedPath = data.path;
+      const storageRef = `${targetBucket}/${storedPath}`;
+      const isPub = isPublicBucket(targetBucket);
+
+      if (isPub) {
+        const { data: urlData } = b.client.storage
+          .from(targetBucket)
+          .getPublicUrl(storedPath);
+        return {
+          bucket: targetBucket,
+          path: storedPath,
+          storageRef,
+          publicUrl: urlData.publicUrl,
+          fullUrl: urlData.publicUrl,
+          isPublic: true,
+          fileSize: file.size,
+          fileName: file.name
+        };
+      }
+
+      // Private bucket: never generate or persist permanent /object/public/ URLs
       return {
-        path: path,
-        fullUrl: urlData.publicUrl,
-        name: file.name,
-        size: file.size,
-        type: file.type
-      };
-    } else {
-      // Offline / Local Simulation: Convert file to local Object URL
-      const simulatedUrl = (typeof URL !== 'undefined' && URL.createObjectURL)
-        ? URL.createObjectURL(file)
-        : `blob:mock-simulated-storage/${path}`;
-      return {
-        path: path,
-        fullUrl: simulatedUrl,
-        name: file.name,
-        size: file.size,
-        type: file.type,
-        isSimulated: true
+        bucket: targetBucket,
+        path: storedPath,
+        storageRef,
+        publicUrl: null,
+        fullUrl: storageRef,
+        isPublic: false,
+        fileSize: file.size,
+        fileName: file.name
       };
     }
-  }
 
-  /**
-   * Generate time-limited signed URL for private resources
-   */
-  async function getSignedUrl(bucketName, path, expiresIn = 3600) {
-    const b = getBridge();
-    if (b && b.isLive()) {
-      const { data, error } = await b.client.storage
-        .from(bucketName)
-        .createSignedUrl(path, expiresIn);
-      if (error) throw error;
-      return data.signedUrl;
+    // In local dev demo mode only, generate an ephemeral object URL
+    if (!b || typeof b.isDemoAllowed !== 'function' || !b.isDemoAllowed()) {
+      throw new Error('Storage service unavailable: live connection is required to upload files.');
     }
-    return path;
+
+    const demoPrefix = isPublicBucket(targetBucket) ? `${targetBucket}/${filePath}` : `${targetBucket}/${filePath}`;
+    return {
+      bucket: targetBucket,
+      path: filePath,
+      storageRef: demoPrefix,
+      publicUrl: null,
+      fullUrl: demoPrefix,
+      isPublic: isPublicBucket(targetBucket),
+      fileSize: file.size,
+      fileName: file.name,
+      isLocalDemo: true
+    };
   }
 
   /**
-   * Determine if a given URL points to Supabase Storage or local simulated storage
+   * Parses a storage reference from either:
+   * - a resource object ({ storage_bucket, storage_path, file_url })
+   * - a relative bucket reference ("study-materials/notes/123.pdf", "public-materials/textbooks/abc.pdf")
+   * - a full Supabase Storage URL ("https://<ref>.supabase.co/storage/v1/object/public|authenticated|sign/<bucket>/<path>")
    */
-  function isSupabaseStorageUrl(url) {
-    if (!url || typeof url !== 'string') return false;
-    const trimmed = url.trim();
-    if (trimmed.startsWith('blob:')) return true;
-    if (trimmed.startsWith('study-materials/') || trimmed.startsWith('chapter-thumbnails/')) return true;
-    if (trimmed.includes('/storage/v1/object/')) return true;
-    const cfg = getConfig();
-    const supabaseUrl = (cfg.SUPABASE_URL || '').replace(/\/+$/, '');
-    if (supabaseUrl && trimmed.startsWith(supabaseUrl)) return true;
-    return false;
+  function parseStoragePath(inputOrResource) {
+    if (!inputOrResource) return null;
+
+    if (typeof inputOrResource === 'object') {
+      if (inputOrResource.storage_bucket && inputOrResource.storage_path) {
+        return {
+          bucket: String(inputOrResource.storage_bucket).trim(),
+          path: String(inputOrResource.storage_path).replace(/^\/+/, '')
+        };
+      }
+      if (!inputOrResource.file_url) return null;
+      return parseStoragePath(inputOrResource.file_url);
+    }
+
+    if (typeof inputOrResource !== 'string') return null;
+    const raw = inputOrResource.trim();
+    if (!raw) return null;
+
+    const buckets = getBuckets();
+    const knownBuckets = [buckets.PUBLIC_MATERIALS, buckets.MATERIALS, buckets.THUMBNAILS];
+
+    // Check relative "bucket/path" format (used for private study-materials)
+    const relMatch = raw.match(/^([a-z0-9_-]+)\/(.+)$/i);
+    if (relMatch && knownBuckets.includes(relMatch[1]) && !raw.includes('://')) {
+      return {
+        bucket: relMatch[1],
+        path: decodeURIComponent(relMatch[2]).replace(/^\/+/, '')
+      };
+    }
+
+    // Check Supabase Storage full HTTPS URLs
+    const match = raw.match(/\/storage\/v1\/object\/(?:public|authenticated|sign)\/([^/]+)\/([^?#]+)/i);
+    if (match) {
+      return {
+        bucket: match[1],
+        path: decodeURIComponent(match[2]).replace(/^\/+/, '')
+      };
+    }
+
+    return null;
   }
 
-  /**
-   * Determine if a given URL is an external third-party URL (e.g. cart.ebalbharati.in)
-   */
+  function isSupabaseStorageUrl(inputOrResource) {
+    return parseStoragePath(inputOrResource) !== null;
+  }
+
   function isExternalUrl(url) {
     if (!url || typeof url !== 'string') return false;
-    return /^https?:\/\//i.test(url.trim()) && !isSupabaseStorageUrl(url);
+    if (isSupabaseStorageUrl(url)) return false;
+    const safe = safeHttpUrl(url);
+    return Boolean(safe) && !url.includes('.supabase.co/storage/v1/object/');
   }
 
-  /**
-   * Parse bucket and object path from a Supabase Storage URL or relative path
-   */
-  function parseStoragePath(url) {
-    if (!url || typeof url !== 'string') return { bucket: null, path: null };
-    const cleanUrl = url.trim().split('?')[0];
-
-    // Format: /storage/v1/object/(public|sign|authenticated)/bucket/path...
-    const match = cleanUrl.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/(.+)$/i);
-    if (match) {
-      return { bucket: decodeURIComponent(match[1]), path: decodeURIComponent(match[2]) };
-    }
-
-    // Format: bucket/path...
-    const relativeMatch = cleanUrl.match(/^([^/]+)\/(.+)$/);
-    if (relativeMatch && ['study-materials', 'chapter-thumbnails'].includes(relativeMatch[1])) {
-      return { bucket: relativeMatch[1], path: relativeMatch[2] };
-    }
-
-    return { bucket: null, path: null };
-  }
-
-  /**
-   * Retrieve PDF source for PDF.js (handles external CORS detection, authenticated blobs, signed URLs, and public URLs)
-   */
-  async function getPdfSource(fileUrl) {
-    if (!fileUrl) throw new Error('No PDF URL provided.');
-
-    // 1. Local object / blob URL
-    if (fileUrl.startsWith('blob:')) {
-      return {
-        type: 'blob',
-        url: fileUrl,
-        isExternal: false
-      };
-    }
-
-    // 2. External URL (e.g. eBalbharati)
-    if (isExternalUrl(fileUrl)) {
-      return {
-        type: 'external',
-        url: fileUrl,
-        isExternal: true
-      };
-    }
-
-    // 3. Supabase Storage resource
-    const parsed = parseStoragePath(fileUrl);
+  async function requireAuthenticatedSession() {
     const b = getBridge();
-    if (b && b.isLive() && parsed.bucket && parsed.path) {
-      // First attempt authenticated download (works for private buckets and avoids CORS preflight issues)
+    if (!b || !b.isLive()) {
+      const user = window.AuthService ? await window.AuthService.getCurrentUser() : null;
+      if (!user) {
+        throw new Error('Authentication required to access protected study materials.');
+      }
+      return user;
+    }
+
+    const { data, error } = await b.client.auth.getSession();
+    if (error || !data?.session?.user) {
+      throw new Error('Authentication required to access protected study materials.');
+    }
+    return data.session.user;
+  }
+
+  /**
+   * Generates a short-lived signed URL for private files.
+   */
+  async function getSignedUrl(bucketName, path, expiresIn = PRIVATE_SIGNED_URL_TTL_SECONDS, downloadFileName = null) {
+    const b = getBridge();
+    if (!b || !b.isLive()) {
+      throw new Error('Cannot generate signed URL without an active Supabase connection.');
+    }
+
+    if (!isPublicBucket(bucketName)) {
+      await requireAuthenticatedSession();
+    }
+
+    const options = downloadFileName ? { download: downloadFileName } : undefined;
+    const { data, error } = await b.client.storage
+      .from(bucketName)
+      .createSignedUrl(path, expiresIn, options);
+
+    if (error) {
+      console.error('Signed URL error:', error);
+      throw new Error('Could not authorize access to the requested PDF file.');
+    }
+    return data.signedUrl;
+  }
+
+  /**
+   * Resolves a PDF source safely for PDF.js rendering.
+   * Accepts a resource object or storage ref/URL string.
+   * Private resources require an active session and are fetched via authenticated
+   * .download() or short-lived signed URLs (never permanent public URLs).
+   */
+  async function getPdfSource(resourceOrUrl) {
+    const b = getBridge();
+    const buckets = getBuckets();
+    const resourceObj = typeof resourceOrUrl === 'object' && resourceOrUrl !== null ? resourceOrUrl : null;
+    const rawUrl = resourceObj ? (resourceObj.file_url || resourceObj.external_url) : resourceOrUrl;
+    const parsed = parseStoragePath(resourceOrUrl);
+
+    if (parsed) {
+      const isLegacyTextbookPath =
+        parsed.bucket === buckets.MATERIALS &&
+        parsed.path.startsWith('textbooks/') &&
+        (!resourceObj?.type || resourceObj.type === 'textbook');
+
+      const isPublicAccessAllowed =
+        isPublicBucket(parsed.bucket) ||
+        isLegacyTextbookPath ||
+        resourceObj?.type === 'textbook';
+
+      if (b && b.isLive()) {
+        if (!isPublicAccessAllowed) {
+          // Enforce authenticated user session before downloading/signing private PDFs
+          await requireAuthenticatedSession();
+        }
+
+        // First try direct authenticated/authorized blob download (avoids URL exposure)
+        try {
+          const { data: blob, error: dlErr } = await b.client.storage
+            .from(parsed.bucket)
+            .download(parsed.path);
+
+          if (!dlErr && blob) {
+            const arrayBuffer = await blob.arrayBuffer();
+            return { type: 'data', data: arrayBuffer };
+          }
+        } catch (err) {
+          console.warn('Direct storage.download() fallback to authorized URL:', err);
+        }
+
+        if (isPublicBucket(parsed.bucket) || isLegacyTextbookPath) {
+          const { data: pubData } = b.client.storage
+            .from(parsed.bucket)
+            .getPublicUrl(parsed.path);
+          if (pubData?.publicUrl) {
+            return { type: 'url', url: pubData.publicUrl };
+          }
+        }
+
+        // Private bucket fallback: short-lived signed URL ONLY (never getPublicUrl)
+        const signedUrl = await getSignedUrl(parsed.bucket, parsed.path, PRIVATE_SIGNED_URL_TTL_SECONDS);
+        return { type: 'signed_url', url: signedUrl };
+      }
+
+      // Non-live fallback
+      if (!b || typeof b.isDemoAllowed !== 'function' || !b.isDemoAllowed()) {
+        throw new Error('Storage service unavailable in offline mode.');
+      }
+      if (!isPublicAccessAllowed) {
+        await requireAuthenticatedSession();
+      }
+      const safeDemoUrl = safeHttpUrl(rawUrl);
+      if (safeDemoUrl) return { type: 'url', url: safeDemoUrl };
+      throw new Error('Sample PDF blob is only persisted during live Supabase uploads.');
+    }
+
+    // External URL handling: validate protocol upfront
+    const safeExt = safeHttpUrl(rawUrl);
+    if (!safeExt) {
+      throw new Error('Invalid or unsafe PDF resource URL.');
+    }
+    return { type: 'external', url: safeExt };
+  }
+
+  /**
+   * Triggers a safe download for a study resource PDF.
+   * Enforces allow_download, login requirement for private types, and short-lived authorized access.
+   */
+  async function downloadResourcePdf(resource) {
+    if (!resource) {
+      throw new Error('Resource record is missing.');
+    }
+    if (resource.allow_download === false) {
+      throw new Error('Downloads are disabled for this resource.');
+    }
+
+    const effectiveType = String(resource.type || '').toLowerCase().trim();
+    const isPublicResource = effectiveType === 'textbook';
+
+    if (!isPublicResource) {
+      if (window.AuthService && typeof window.AuthService.getCurrentUser === 'function') {
+        const user = await window.AuthService.getCurrentUser();
+        if (!user) {
+          if (typeof window.AuthService.requireUserAuth === 'function') {
+            window.AuthService.requireUserAuth('Please log in or create an account to download protected study materials.');
+          }
+          return false;
+        }
+      } else {
+        await requireAuthenticatedSession();
+      }
+    }
+
+    const safeFileName = `${String(resource.title || 'study-material').replace(/[^a-zA-Z0-9._ -]/g, '_').trim() || 'study-material'}.pdf`;
+    const parsed = parseStoragePath(resource);
+    const b = getBridge();
+
+    if (parsed && b && b.isLive()) {
       try {
         const { data: blob, error } = await b.client.storage
           .from(parsed.bucket)
           .download(parsed.path);
 
-        if (!error && blob) {
-          const arrayBuffer = await blob.arrayBuffer();
-          return {
-            type: 'data',
-            data: arrayBuffer,
-            isExternal: false,
-            bucket: parsed.bucket,
-            path: parsed.path
-          };
+        if (!error && blob && typeof document !== 'undefined' && typeof URL !== 'undefined') {
+          const blobUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = blobUrl;
+          link.download = safeFileName;
+          link.rel = 'noopener noreferrer';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+          return true;
         }
-      } catch (downloadErr) {
-        console.warn('Authenticated download fallback:', downloadErr);
+      } catch (dlErr) {
+        console.warn('Blob download fallback:', dlErr);
       }
 
-      // Try signed URL if authenticated download is not available
-      try {
-        const signedUrl = await getSignedUrl(parsed.bucket, parsed.path, 3600);
-        if (signedUrl && signedUrl !== parsed.path) {
-          return {
-            type: 'signed_url',
-            url: signedUrl,
-            isExternal: false,
-            bucket: parsed.bucket,
-            path: parsed.path
-          };
+      if (isPublicBucket(parsed.bucket)) {
+        const { data: pubData } = b.client.storage.from(parsed.bucket).getPublicUrl(parsed.path);
+        if (pubData?.publicUrl) {
+          window.open(pubData.publicUrl, '_blank', 'noopener,noreferrer');
+          return true;
         }
-      } catch (signErr) {
-        console.warn('Could not generate signed URL:', signErr);
       }
+
+      const signedUrl = await getSignedUrl(parsed.bucket, parsed.path, 120, safeFileName);
+      window.open(signedUrl, '_blank', 'noopener,noreferrer');
+      return true;
     }
 
-    // 4. Default: load via direct URL
-    return {
-      type: 'url',
-      url: fileUrl,
-      isExternal: false
-    };
+    const externalTarget = safeHttpUrl(resource.file_url || resource.external_url);
+    if (!externalTarget) {
+      throw new Error('This resource does not have a valid downloadable PDF URL.');
+    }
+
+    window.open(externalTarget, '_blank', 'noopener,noreferrer');
+    return true;
   }
 
   /**
-   * Upload file to Supabase Storage and immediately save URL to the resource record in DB
+   * Uploads a PDF and saves its bucket/path metadata + URL to a resource row.
    */
   async function uploadAndSaveResource(file, resourceId, bucketName = null, folder = 'textbooks') {
-    const uploaded = await uploadFile(file, bucketName, folder);
-    if (resourceId && window.DbService) {
+    let targetBucket = bucketName;
+    if (!targetBucket && window.DbService && typeof window.DbService.getResourceById === 'function' && resourceId) {
+      try {
+        const res = await window.DbService.getResourceById(resourceId);
+        if (res?.type) targetBucket = getBucketForResourceType(res.type);
+      } catch {
+        // Ignore lookup error and fallback below
+      }
+    }
+    if (!targetBucket) {
+      targetBucket = folder === 'textbooks' ? getBuckets().PUBLIC_MATERIALS : getBuckets().MATERIALS;
+    }
+
+    const uploaded = await uploadFile(file, targetBucket, folder);
+    if (window.DbService && resourceId) {
       await window.DbService.saveResource({
         id: resourceId,
-        file_url: uploaded.fullUrl
+        file_url: uploaded.fullUrl,
+        storage_bucket: uploaded.bucket,
+        storage_path: uploaded.path
       });
     }
     return uploaded;
   }
 
   /**
-   * Delete file from storage
+   * Delete file from storage.
    */
   async function deleteFile(bucketName, path) {
     const b = getBridge();
     if (b && b.isLive()) {
       const { error } = await b.client.storage.from(bucketName).remove([path]);
       if (error) throw error;
+      return true;
+    }
+    if (!b || typeof b.isDemoAllowed !== 'function' || !b.isDemoAllowed()) {
+      throw new Error('Storage service unavailable.');
     }
     return true;
   }
 
   return {
     validateFile,
+    validateFileSignature,
+    getBucketForResourceType,
+    isPublicBucket,
     isSupabaseStorageUrl,
     isExternalUrl,
     parseStoragePath,
     getPdfSource,
+    downloadResourcePdf,
     uploadFile,
     uploadAndSaveResource,
     getSignedUrl,

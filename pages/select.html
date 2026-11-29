@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="../css/layout.css">
   <link rel="stylesheet" href="../css/components.css">
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
 </head>
 <body>
 
@@ -61,12 +61,8 @@
             <span>Select Board</span>
             <span class="badge badge-primary">Step 1</span>
           </label>
-          <select id="board-select" class="form-select" required>
-            <option value="" disabled>-- Select Education Board --</option>
-            <option value="11111111-1111-1111-1111-111111111111" selected>Maharashtra State Board (MSBSHSE)</option>
-            <option value="22222222-2222-2222-2222-222222222222">CBSE (Central Board of Secondary Education)</option>
-            <option value="22222222-2222-2222-2222-222222222222">UP Board</option>
-
+          <select id="board-select" class="form-select" required disabled>
+            <option value="">Loading education boards...</option>
           </select>
         </div>
 
@@ -76,10 +72,8 @@
             <span>Select Class</span>
             <span class="badge badge-primary">Step 2</span>
           </label>
-          <select id="class-select" class="form-select" required>
-            <option value="" disabled>-- Select Class --</option>
-            <option value="33333333-3333-3333-3333-333333333333" selected>Class 10 (SSC)</option>
-            <option value="44444444-4444-4444-4444-444444444444">Class 9</option>
+          <select id="class-select" class="form-select" required disabled>
+            <option value="">-- Select a Board First --</option>
           </select>
         </div>
 
@@ -87,7 +81,7 @@
         <div id="selection-feedback" class="hidden" style="margin-bottom: 1.5rem; text-align: left; padding: 0.85rem 1rem; border-radius: var(--radius-md); font-size: 0.875rem;"></div>
 
         <!-- Continue Button -->
-        <button type="submit" class="btn btn-lg btn-primary" id="continue-selection-btn" style="width: 100%;">
+        <button type="submit" class="btn btn-lg btn-primary" id="continue-selection-btn" style="width: 100%;" disabled>
           <span>Continue to Study Material</span>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
         </button>
@@ -116,54 +110,189 @@
   <script src="../js/services/db.js"></script>
   <script src="../js/utils/ui.js"></script>
   <script>
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
       const boardSelect = document.getElementById('board-select');
       const classSelect = document.getElementById('class-select');
       const form = document.getElementById('selection-form');
-      const feedback = document.getElementById('feedback') || document.getElementById('selection-feedback');
+      const feedback = document.getElementById('selection-feedback');
       const continueBtn = document.getElementById('continue-selection-btn');
 
-      // Load existing selection if any
-      const savedBoard = localStorage.getItem(BOARDSBUDDY_CONFIG.STORAGE_KEYS.SELECTED_BOARD);
-      const savedClass = localStorage.getItem(BOARDSBUDDY_CONFIG.STORAGE_KEYS.SELECTED_CLASS);
+      const keys = BOARDSBUDDY_CONFIG.STORAGE_KEYS;
+      const savedBoardId = localStorage.getItem(keys.SELECTED_BOARD_ID);
+      const savedClassId = localStorage.getItem(keys.SELECTED_CLASS_ID);
+      const savedBoardName = localStorage.getItem(keys.SELECTED_BOARD);
+      const savedClassName = localStorage.getItem(keys.SELECTED_CLASS);
 
-      function checkContentAvailability() {
-        const isMaharashtra = boardSelect.options[boardSelect.selectedIndex]?.text.includes('Maharashtra');
-        const isClass10 = classSelect.options[classSelect.selectedIndex]?.text.includes('10');
+      let activeBoards = [];
+      let activeClasses = [];
 
-        if (isMaharashtra && isClass10) {
-          feedback.className = 'hidden';
-          feedback.innerHTML = '';
-          continueBtn.disabled = false;
-        } else {
-          feedback.className = '';
-          feedback.style.background = 'var(--warning-50)';
-          feedback.style.border = '1px solid #fde68a';
-          feedback.style.color = '#92400e';
-          feedback.innerHTML = `
-            <strong>Note:</strong> Content for ${boardSelect.options[boardSelect.selectedIndex]?.text} - ${classSelect.options[classSelect.selectedIndex]?.text} is currently under preparation. Full syllabus is available for <strong>Maharashtra State Board, Class 10</strong>.
-          `;
-          continueBtn.disabled = false; // still allow exploration with informative prompt
+      function showFeedback(message, variant = 'warning') {
+        feedback.className = 'selection-feedback-box selection-feedback-' + variant;
+        feedback.innerHTML = message;
+        feedback.classList.remove('hidden');
+      }
+
+      function hideFeedback() {
+        feedback.className = 'hidden';
+        feedback.innerHTML = '';
+      }
+
+      async function loadBoards() {
+        try {
+          activeBoards = await DbService.getBoards({ activeOnly: true });
+          if (!activeBoards.length) {
+            boardSelect.innerHTML = '<option value="">No active education boards available</option>';
+            boardSelect.disabled = true;
+            classSelect.innerHTML = '<option value="">-- Select a Board First --</option>';
+            classSelect.disabled = true;
+            continueBtn.disabled = true;
+            showFeedback('No active education boards are configured yet. Please check back soon.', 'warning');
+            return;
+          }
+
+          boardSelect.innerHTML = '<option value="" disabled selected>-- Select Education Board --</option>';
+          activeBoards.forEach(b => {
+            const opt = document.createElement('option');
+            opt.value = b.id;
+            opt.textContent = b.code ? `${b.name} (${b.code})` : b.name;
+            opt.dataset.name = b.name;
+            boardSelect.appendChild(opt);
+          });
+          boardSelect.disabled = false;
+
+          // Restore saved board if active
+          const preselectedBoard =
+            activeBoards.find(b => b.id === savedBoardId) ||
+            activeBoards.find(b => b.name === savedBoardName);
+
+          if (preselectedBoard) {
+            boardSelect.value = preselectedBoard.id;
+            await loadClassesForBoard(preselectedBoard.id, true);
+          } else {
+            classSelect.innerHTML = '<option value="" disabled selected>-- Select a Board First --</option>';
+            classSelect.disabled = true;
+            continueBtn.disabled = true;
+          }
+        } catch (err) {
+          console.error('Failed to load boards:', err);
+          showFeedback('Unable to load education boards: ' + UI.escapeHtml(err.message), 'error');
         }
       }
 
-      boardSelect.addEventListener('change', checkContentAvailability);
+      async function loadClassesForBoard(boardId, tryRestoreSaved = false) {
+        hideFeedback();
+        continueBtn.disabled = true;
+
+        if (!boardId) {
+          classSelect.innerHTML = '<option value="" disabled selected>-- Select a Board First --</option>';
+          classSelect.disabled = true;
+          return;
+        }
+
+        classSelect.innerHTML = '<option value="">Loading classes...</option>';
+        classSelect.disabled = true;
+
+        try {
+          activeClasses = await DbService.getClasses(boardId, { activeOnly: true });
+          if (!activeClasses.length) {
+            classSelect.innerHTML = '<option value="" disabled selected>No active classes available</option>';
+            classSelect.disabled = true;
+            showFeedback('Study materials for this board and class are coming soon.', 'warning');
+            return;
+          }
+
+          classSelect.innerHTML = '<option value="" disabled selected>-- Select Class --</option>';
+          activeClasses.forEach(c => {
+            const opt = document.createElement('option');
+            opt.value = c.id;
+            opt.textContent = c.name;
+            opt.dataset.name = c.name;
+            classSelect.appendChild(opt);
+          });
+          classSelect.disabled = false;
+
+          if (tryRestoreSaved) {
+            const preselectedClass =
+              activeClasses.find(c => c.id === savedClassId) ||
+              activeClasses.find(c => c.name === savedClassName);
+            if (preselectedClass) {
+              classSelect.value = preselectedClass.id;
+              await checkContentAvailability();
+            }
+          }
+        } catch (err) {
+          console.error('Failed to load classes:', err);
+          showFeedback('Unable to load classes for selected board: ' + UI.escapeHtml(err.message), 'error');
+        }
+      }
+
+      async function checkContentAvailability() {
+        const boardId = boardSelect.value;
+        const classId = classSelect.value;
+
+        if (!boardId || !classId) {
+          continueBtn.disabled = true;
+          hideFeedback();
+          return;
+        }
+
+        continueBtn.disabled = false;
+
+        try {
+          const subjects = await DbService.getSubjects(boardId, classId, { activeOnly: true });
+          if (!subjects || subjects.length === 0) {
+            showFeedback('<strong>Coming Soon:</strong> Study materials for this board and class are coming soon.', 'warning');
+          } else {
+            hideFeedback();
+          }
+        } catch (err) {
+          console.warn('Availability check failed:', err);
+          hideFeedback();
+        }
+      }
+
+      boardSelect.addEventListener('change', () => loadClassesForBoard(boardSelect.value, false));
       classSelect.addEventListener('change', checkContentAvailability);
 
-      form.addEventListener('submit', (e) => {
+      form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const selectedBoardText = boardSelect.options[boardSelect.selectedIndex]?.text;
-        const selectedClassText = classSelect.options[classSelect.selectedIndex]?.text;
+        const boardId = boardSelect.value;
+        const classId = classSelect.value;
+        if (!boardId || !classId) {
+          UI.showToast('Please select both an Education Board and a Class.', 'warning');
+          return;
+        }
 
-        localStorage.setItem(BOARDSBUDDY_CONFIG.STORAGE_KEYS.SELECTED_BOARD, selectedBoardText);
-        localStorage.setItem(BOARDSBUDDY_CONFIG.STORAGE_KEYS.SELECTED_CLASS, selectedClassText);
+        const boardObj = activeBoards.find(b => b.id === boardId);
+        const classObj = activeClasses.find(c => c.id === classId);
+        const selectedBoardName = boardObj?.name || boardSelect.options[boardSelect.selectedIndex]?.dataset?.name || boardSelect.options[boardSelect.selectedIndex]?.text;
+        const selectedClassName = classObj?.name || classSelect.options[classSelect.selectedIndex]?.dataset?.name || classSelect.options[classSelect.selectedIndex]?.text;
 
-        UI.showToast(`Saved preference: ${selectedBoardText} - ${selectedClassText}`, 'success');
+        localStorage.setItem(keys.SELECTED_BOARD_ID, boardId);
+        localStorage.setItem(keys.SELECTED_CLASS_ID, classId);
+        localStorage.setItem(keys.SELECTED_BOARD, selectedBoardName);
+        localStorage.setItem(keys.SELECTED_CLASS, selectedClassName);
+
+        try {
+          const user = window.AuthService ? await AuthService.getCurrentUser() : null;
+          if (user) {
+            await DbService.saveUserBoardPreference(user.id, {
+              boardId,
+              classId,
+              boardName: selectedBoardName,
+              className: selectedClassName
+            });
+          }
+        } catch (_) {}
+
+        UI.showToast(`Saved preference: ${selectedBoardName} • ${selectedClassName}`, 'success');
 
         setTimeout(() => {
           window.location.href = 'textbooks.html';
         }, 300);
       });
+
+      await loadBoards();
     });
   </script>
 </body>

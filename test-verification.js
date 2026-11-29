@@ -42,7 +42,9 @@ const pagesToCheck = [
   'pages/returns-refunds.html',
   'pages/auth.html',
   'pages/select.html',
-  'pages/profile.html'
+  'pages/profile.html',
+  'pages/quiz.html',
+  'pages/bookmarks.html'
 ];
 
 test('Footer: All 5 informational links appear on all standard pages', () => {
@@ -102,48 +104,100 @@ test('Footer: Links order matches requirement (Privacy Policy, About Us, Terms a
 });
 
 // -------------------------------------------------------------
-// Test Suite 2: Informational Pages Content Requirements
+// Test Suite 2: Informational & Legal Pages (Board-Neutral & Verified)
 // -------------------------------------------------------------
-test('About Us: Mentions MSBSHSE Class 10, textbooks, notes, short notes, pyqs, chapter-wise pyqs, solutions', () => {
-  const content = fs.readFileSync(path.join(__dirname, 'pages/about-us.html'), 'utf8');
-  assert.ok(content.includes('Maharashtra State Board'), 'Missing Maharashtra State Board mention');
-  assert.ok(content.includes('Class 10'), 'Missing Class 10 mention');
-  assert.ok(content.includes('Textbooks') || content.includes('textbooks'), 'Missing textbooks');
-  assert.ok(content.includes('Notes') || content.includes('notes'), 'Missing notes');
-  assert.ok(content.includes('Short Notes') || content.includes('short notes'), 'Missing short notes');
-  assert.ok(content.includes('Chapter-wise') || content.includes('Chapterwise'), 'Missing chapterwise PYQs');
-  assert.ok(content.includes('Solutions') || content.includes('solutions'), 'Missing solutions');
+const legalInfoPages = [
+  'pages/about-us.html',
+  'pages/contact-us.html',
+  'pages/terms-and-conditions.html',
+  'pages/privacy-policy.html',
+  'pages/returns-refunds.html'
+];
+
+test('Legal & Info Pages: Board-neutral with no outdated 2025-2026 or Maharashtra-only restrictions', () => {
+  legalInfoPages.forEach(rel => {
+    const content = fs.readFileSync(path.join(__dirname, rel), 'utf8');
+    assert.ok(!/2025\s*[-–]\s*2026/i.test(content), `Found outdated 2025-2026 reference in ${rel}`);
+    assert.ok(!content.includes('Maharashtra'), `Found hardcoded Maharashtra reference in ${rel}`);
+    assert.ok(!/\bSSC\b/.test(content), `Found hardcoded SSC reference in ${rel}`);
+    assert.ok(!/Class 10/i.test(content), `Found hardcoded Class 10 restriction in ${rel}`);
+    assert.ok(content.includes('Select Board & Class'), `Header pill placeholder should be board-neutral in ${rel}`);
+    assert.ok(content.includes('Quiz') && content.includes('Bookmarks'), `Universal footer Study Resources links missing Quiz/Bookmarks in ${rel}`);
+  });
 });
 
-test('Privacy Policy: Accurately explains Supabase auth, storage, data collection, and verified contact', () => {
+test('About Us: Covers multi-board prep, all study resource types, quizzes, and student experience', () => {
+  const content = fs.readFileSync(path.join(__dirname, 'pages/about-us.html'), 'utf8');
+  assert.ok(content.includes('multiple education boards'), 'Missing multi-board explanation');
+  assert.ok(content.includes('Textbooks'), 'Missing Textbooks section');
+  assert.ok(content.includes('Chapter-Wise Notes') || content.includes('Chapter Notes'), 'Missing chapter notes');
+  assert.ok(content.includes('Short Notes'), 'Missing short notes');
+  assert.ok(content.includes('Previous Year Question Papers'), 'Missing PYQs');
+  assert.ok(content.includes('Solutions & Explanations'), 'Missing solutions & explanations');
+  assert.ok(content.includes('Quizzes'), 'Missing quizzes');
+  assert.ok(content.includes('Bookmarks'), 'Missing student bookmarks feature mention');
+});
+
+test('Privacy Policy: Accurately documents Auth, Google OAuth, DB tables, localStorage, Vercel logs, retention & minors', () => {
   const content = fs.readFileSync(path.join(__dirname, 'pages/privacy-policy.html'), 'utf8');
   assert.ok(content.includes('Supabase'), 'Missing Supabase mention in Privacy Policy');
+  assert.ok(content.includes('Google OAuth'), 'Missing Google OAuth disclosure');
   assert.ok(content.includes('Row Level Security'), 'Missing Row Level Security mention');
+  assert.ok(content.includes('quiz_attempts') && content.includes('bookmarks') && content.includes('student_progress'), 'Missing implemented database tables');
+  assert.ok(content.includes('localStorage'), 'Missing localStorage explanation');
+  assert.ok(content.includes('Vercel'), 'Missing Vercel hosting logs disclosure');
+  assert.ok(content.includes('Account Deletion Procedure'), 'Missing accurate account deletion procedure');
+  assert.ok(content.includes("Children's Privacy"), 'Missing children/student privacy section');
   assert.ok(content.includes('github.com/shubham88447/BoardsBuddy'), 'Missing verified repository link');
   assert.ok(!content.includes('+91-'), 'Found unsupported fake telephone number');
   assert.ok(!content.includes('support@boardsbuddy.com'), 'Found invented email address');
 });
 
-test('Terms and Conditions: Accurately details acceptable use, disclaimer, and user responsibilities', () => {
+test('Terms and Conditions: Covers acceptance, educational use, prohibited conduct, disclaimers, third-party & future paid terms', () => {
   const content = fs.readFileSync(path.join(__dirname, 'pages/terms-and-conditions.html'), 'utf8');
-  assert.ok(content.includes('Acceptable') || content.includes('Permitted Use'), 'Missing acceptable use section');
-  assert.ok(content.includes('Disclaimers') || content.includes('Accuracy'), 'Missing disclaimers section');
-  assert.ok(content.includes('Balbharati'), 'Missing Balbharati curriculum reference');
+  assert.ok(content.includes('Acceptance of Terms'), 'Missing acceptance section');
+  assert.ok(content.includes('Permitted Use'), 'Missing permitted use section');
+  assert.ok(content.includes('Prohibited Activities'), 'Missing prohibited activities section');
+  assert.ok(content.includes('Accuracy Disclaimer'), 'Missing educational content accuracy disclaimer');
+  assert.ok(content.includes('Intellectual Property'), 'Missing intellectual property section');
+  assert.ok(content.includes('Third-Party Services'), 'Missing third-party services section');
+  assert.ok(content.includes('Website Availability'), 'Missing website availability section');
+  assert.ok(content.includes('Future Paid Services'), 'Missing future paid services section');
+  assert.ok(content.includes('privacy-policy.html'), 'Missing Privacy Policy reference');
 });
 
-test('Contact Us: Uses verified GitHub contact without invented fake address or phone', () => {
+test('Contact Us: Real backend submission, board-neutral categories, no response-time promises or fake contact info', () => {
   const content = fs.readFileSync(path.join(__dirname, 'pages/contact-us.html'), 'utf8');
+  const dbJs = fs.readFileSync(path.join(__dirname, 'js/services/db.js'), 'utf8');
+  const contactSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261129020000_contact_messages.sql'), 'utf8');
+
   assert.ok(content.includes('github.com/shubham88447/BoardsBuddy'), 'Missing GitHub link');
   assert.ok(content.includes('contact-form'), 'Missing contact form');
+  assert.ok(content.includes('Study Material Support'), 'Missing Study Material Support category');
+  assert.ok(content.includes('Content Correction'), 'Missing Content Correction category');
+  assert.ok(content.includes('Account & Technical Support'), 'Missing Account & Technical Support category');
+  assert.ok(content.includes('New Board, Class'), 'Missing New Board/Class/Subject request category');
+  assert.ok(content.includes('Suggestions & Feedback'), 'Missing Suggestions & Feedback category');
+  assert.ok(content.includes('DbService.submitContactMessage'), 'Contact form must submit to DbService.submitContactMessage backend');
+  assert.ok(!content.includes('24 to 48'), 'Must not guarantee a 24-48 hour response time');
+  assert.ok(!content.includes('24–48'), 'Must not guarantee a 24-48 hour response time');
   assert.ok(!content.includes('123 Fake Street'), 'Found invented address');
   assert.ok(!content.includes('+1 (555)'), 'Found invented phone');
+  assert.ok(!content.includes('support@boardsbuddy.com'), 'Found invented email');
+  assert.ok(dbJs.includes('submitContactMessage'), 'Missing submitContactMessage in DbService');
+  assert.ok(dbJs.includes('getContactMessages') && dbJs.includes('updateContactMessageStatus'), 'Missing admin contact inbox methods in DbService');
+  assert.ok(contactSql.includes('create table if not exists public.contact_messages'), 'Missing contact_messages migration');
+  const adminHtml = fs.readFileSync(path.join(__dirname, 'admin/index.html'), 'utf8');
+  const adminJs = fs.readFileSync(path.join(__dirname, 'js/pages/admin.js'), 'utf8');
+  assert.ok(adminHtml.includes('data-tab="messages"') && adminHtml.includes('tab-messages'), 'Missing Messages inbox tab in admin/index.html');
+  assert.ok(adminJs.includes('loadContactMessages') && adminJs.includes('updateMessageStatus'), 'Missing Messages inbox logic in admin.js');
 });
 
-test('Returns & Refunds: Expresses 100% free model for 2025-2026 and future adaptability', () => {
+test('Returns & Refunds: States free non-payment status, non-applicability, and advance separate policy notice', () => {
   const content = fs.readFileSync(path.join(__dirname, 'pages/returns-refunds.html'), 'utf8');
-  assert.ok(content.includes('free of charge') || content.includes('completely free'), 'Missing free status');
-  assert.ok(content.includes('2025–2026') || content.includes('current academic year'), 'Missing academic year scope');
-  assert.ok(content.includes('returns, cancellations, and monetary refunds are not applicable'), 'Missing non-applicability clarification');
+  assert.ok(content.includes('No Payments Currently Accepted'), 'Missing current payment status');
+  assert.ok(content.includes('returns, subscription cancellations, and monetary refunds are not applicable'), 'Missing non-applicability clarification');
+  assert.ok(content.includes('Payment, Cancellation, and Refund Policy'), 'Missing separate future policy notice');
 });
 
 // -------------------------------------------------------------
@@ -208,69 +262,390 @@ test('Auth Page: auth.html displays notice banner with message and recovers safe
   assert.ok(authHtml.includes('getSafeRedirectUrl'), 'Missing getSafeRedirectUrl in auth.html');
 });
 
-test('UI Service: initProtectedNavigation intercepts unauthenticated clicks on 4 protected pages', () => {
+test('UI Service: initProtectedNavigation intercepts unauthenticated clicks on protected pages including PYQs and Quiz', () => {
   const uiJs = fs.readFileSync(path.join(__dirname, 'js/utils/ui.js'), 'utf8');
   assert.ok(uiJs.includes('initProtectedNavigation'), 'Missing initProtectedNavigation in ui.js');
   assert.ok(uiJs.includes('notes.html'), 'Protected pages array missing notes.html');
   assert.ok(uiJs.includes('short-notes.html'), 'Protected pages array missing short-notes.html');
+  assert.ok(uiJs.includes('pyqs.html'), 'Protected pages array missing pyqs.html');
   assert.ok(uiJs.includes('chapterwise-pyqs.html'), 'Protected pages array missing chapterwise-pyqs.html');
   assert.ok(uiJs.includes('pyq-solutions.html'), 'Protected pages array missing pyq-solutions.html');
+  assert.ok(uiJs.includes('quiz.html'), 'Protected pages array missing quiz.html');
+  assert.ok(uiJs.includes('bookmarks.html'), 'Protected pages array missing bookmarks.html');
 });
 
-test('Page Controllers: 4 protected controllers invoke AuthService.requireUserAuth', () => {
-  fourPages.forEach(p => {
-    const jsContent = fs.readFileSync(path.join(__dirname, p.js), 'utf8');
-    assert.ok(jsContent.includes('AuthService.requireUserAuth'), `requireUserAuth missing in ${p.js}`);
+test('Page Controllers: Protected controllers (including PYQs and Quiz) invoke AuthService.requireUserAuth', () => {
+  const protectedControllers = [
+    'js/pages/notes.js',
+    'js/pages/short-notes.js',
+    'js/pages/pyqs.js',
+    'js/pages/chapterwise-pyqs.js',
+    'js/pages/pyq-solutions.js',
+    'js/pages/quiz.js',
+    'js/pages/bookmarks.js'
+  ];
+  protectedControllers.forEach(jsRel => {
+    const jsContent = fs.readFileSync(path.join(__dirname, jsRel), 'utf8');
+    assert.ok(jsContent.includes('AuthService.requireUserAuth'), `requireUserAuth missing in ${jsRel}`);
   });
 });
 
-test('Public Controllers: Textbooks and PYQ Papers do NOT require authentication', () => {
+test('Public Controllers: Textbooks does NOT require authentication', () => {
   const tbJs = fs.readFileSync(path.join(__dirname, 'js/pages/textbooks.js'), 'utf8');
-  const pyqJs = fs.readFileSync(path.join(__dirname, 'js/pages/pyqs.js'), 'utf8');
-
   assert.ok(!tbJs.includes('requireUserAuth'), 'Textbooks controller should not call requireUserAuth');
-  assert.ok(!pyqJs.includes('requireUserAuth'), 'PYQs controller should not call requireUserAuth');
 });
 
-test('Viewer Controller: Allows public access to textbooks and PYQs; requires auth for notes and solutions', () => {
+test('Viewer Controller: Allows public access to textbooks only; requires auth for PYQs, notes, and solutions', () => {
   const viewerJs = fs.readFileSync(path.join(__dirname, 'js/pages/viewer.js'), 'utf8');
-  assert.ok(viewerJs.includes("effectiveType === 'textbook' || effectiveType === 'pyq'"), 'Missing isPublic check in viewer.js');
+  assert.ok(viewerJs.includes("const isPublic = effectiveType === 'textbook'"), 'Missing textbook-only isPublic check in viewer.js');
   assert.ok(viewerJs.includes('AuthService.requireUserAuth'), 'Missing requireUserAuth in viewer.js for non-public content');
 });
 
 // -------------------------------------------------------------
 // Test Suite 5: Database and Storage Security
 // -------------------------------------------------------------
-test('Database RLS: 20261028000000_secure_content_access.sql migration file exists with correct policies', () => {
-  const migrationPath = path.join(__dirname, 'supabase/migrations/20261028000000_secure_content_access.sql');
-  assert.ok(fs.existsSync(migrationPath), 'Migration file 20261028000000_secure_content_access.sql does not exist');
+test('Database RLS: Migration protects PYQs & Quiz behind authentication while keeping Textbooks public', () => {
+  const migrationPath = path.join(__dirname, 'supabase/migrations/20261129030000_protect_pyqs_and_quiz.sql');
+  assert.ok(fs.existsSync(migrationPath), 'Migration file 20261129030000_protect_pyqs_and_quiz.sql does not exist');
   const migration = fs.readFileSync(migrationPath, 'utf8');
 
-  assert.ok(migration.includes("Public can view published textbooks and pyqs"), 'Missing public policy in migration');
-  assert.ok(migration.includes("type in ('textbook', 'pyq')"), 'Public policy does not restrict to textbook and pyq');
-  assert.ok(migration.includes("Authenticated users can view all published resources"), 'Missing authenticated user policy in migration');
-  assert.ok(migration.includes("Public read access for textbooks, pyqs and thumbnails"), 'Missing storage policy in migration');
+  assert.ok(migration.includes("Public can view published textbooks"), 'Missing textbook-only public policy in migration');
+  assert.ok(migration.includes("and type = 'textbook'"), 'Public policy does not restrict to textbook');
+  assert.ok(migration.includes("Public read access for textbooks and thumbnails"), 'Missing updated storage policy in migration');
+  assert.ok(migration.includes('Authentication required to start a quiz'), 'Missing auth enforcement in start_quiz_attempt');
 });
 
-test('Schema: supabase/schema.sql incorporates updated RLS policies', () => {
+test('Schema: supabase/schema.sql incorporates updated RLS policies (textbooks public, private study-materials, quiz authenticated)', () => {
   const schemaPath = path.join(__dirname, 'supabase/schema.sql');
   const schema = fs.readFileSync(schemaPath, 'utf8');
 
-  assert.ok(schema.includes("Public can view published textbooks and pyqs"), 'Missing public policy in schema.sql');
+  assert.ok(schema.includes("Public can view published textbooks"), 'Missing public textbook policy in schema.sql');
   assert.ok(schema.includes("Authenticated users can view all published resources"), 'Missing authenticated user policy in schema.sql');
-  assert.ok(schema.includes("Public read access for textbooks, pyqs and thumbnails"), 'Missing storage policy in schema.sql');
+  assert.ok(schema.includes("Public read access for public-materials and thumbnails"), 'Missing updated storage policy in schema.sql');
+  assert.ok(schema.includes("('study-materials', 'study-materials', false"), 'study-materials bucket must be private in schema.sql');
+  assert.ok(schema.includes('Authentication required to start a quiz'), 'Missing auth requirement on start_quiz_attempt in schema.sql');
 });
 
 test('DbService: Local mock fallback also enforces access control on protected types', () => {
   const dbJs = fs.readFileSync(path.join(__dirname, 'js/services/db.js'), 'utf8');
-  assert.ok(dbJs.includes("['notes', 'short_notes', 'chapterwise_pyq', 'pyq_solution']"), 'Missing protected types array in db.js');
+  assert.ok(dbJs.includes("['notes', 'short_notes', 'pyq', 'chapterwise_pyq', 'pyq_solution']"), 'Missing protected types array in db.js');
   assert.ok(dbJs.includes('if (isProtected && !user && !isAdmin)'), 'Missing auth check in db.js getResources / getResourceById');
 });
 
-console.log(`\n======================================================`);
-console.log(`Summary: ${passedTests} / ${totalTests} test assertions PASSED.`);
-console.log(`======================================================\n`);
+// -------------------------------------------------------------
+// Test Suite 6: Google OAuth, Multi-Board & Quiz System Checks
+// -------------------------------------------------------------
+test('Google OAuth: auth.html has Continue with Google on Login & Sign Up and calls signInWithGoogle', () => {
+  const authHtml = fs.readFileSync(path.join(__dirname, 'pages/auth.html'), 'utf8');
+  const authJs = fs.readFileSync(path.join(__dirname, 'js/services/auth.js'), 'utf8');
+  assert.ok(authHtml.includes('google-login-btn'), 'Missing google-login-btn in auth.html');
+  assert.ok(authHtml.includes('google-signup-btn'), 'Missing google-signup-btn in auth.html');
+  assert.ok(authHtml.includes('Continue with Google'), 'Missing Continue with Google label');
+  assert.ok(authJs.includes("provider: 'google'"), 'Missing Google OAuth provider call in auth.js');
+  assert.ok(authJs.includes("redirectTo: window.location.origin + '/pages/auth.html'"), 'Missing OAuth redirectTo in auth.js');
+  assert.ok(authJs.includes('syncUserProfile'), 'Missing syncUserProfile in auth.js');
+});
 
-if (passedTests !== totalTests) {
-  process.exit(1);
+test('Security: Frontend code never exposes service_role key or Google client secret', () => {
+  const jsFiles = [];
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.js') || entry.name.endsWith('.html')) jsFiles.push(full);
+    }
+  }
+  walk(path.join(__dirname, 'js'));
+  walk(path.join(__dirname, 'pages'));
+  walk(path.join(__dirname, 'admin'));
+  jsFiles.forEach(file => {
+    const text = fs.readFileSync(file, 'utf8');
+    assert.ok(!/service_role/i.test(text), `Found service_role reference in ${file}`);
+    assert.ok(!/GOCSPX-/i.test(text), `Found Google client secret pattern in ${file}`);
+  });
+});
+
+test('Dynamic Boards & Classes: select.html loads active boards/classes dynamically without hardcoded options', () => {
+  const selectHtml = fs.readFileSync(path.join(__dirname, 'pages/select.html'), 'utf8');
+  assert.ok(!selectHtml.includes('UP Board'), 'Hardcoded UP Board option should be removed from select.html');
+  assert.ok(selectHtml.includes('DbService.getBoards({ activeOnly: true })'), 'Missing dynamic getBoards call in select.html');
+  assert.ok(selectHtml.includes('DbService.getClasses(boardId, { activeOnly: true })'), 'Missing dynamic getClasses call in select.html');
+  assert.ok(selectHtml.includes('Study materials for this board and class are coming soon.'), 'Missing friendly coming-soon message');
+});
+
+test('Quiz System: Navigation, pages, admin management, and secure RPCs exist', () => {
+  const uiJs = fs.readFileSync(path.join(__dirname, 'js/utils/ui.js'), 'utf8');
+  const quizHtml = fs.readFileSync(path.join(__dirname, 'pages/quiz.html'), 'utf8');
+  const quizJs = fs.readFileSync(path.join(__dirname, 'js/pages/quiz.js'), 'utf8');
+  const adminHtml = fs.readFileSync(path.join(__dirname, 'admin/index.html'), 'utf8');
+  const adminJs = fs.readFileSync(path.join(__dirname, 'js/pages/admin.js'), 'utf8');
+  const migrationSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261129000000_quiz_and_multiboard.sql'), 'utf8');
+
+  assert.ok(uiJs.includes("key: 'quiz'"), 'Missing Quiz tab in UI.renderStudyNav');
+  assert.ok(quizHtml.includes('quiz-setup-view') && quizHtml.includes('quiz-play-view') && quizHtml.includes('quiz-results-view'), 'Missing quiz views in pages/quiz.html');
+  assert.ok(quizJs.includes('startQuizAttempt') && quizJs.includes('submitQuizAttempt'), 'Missing trusted quiz RPC calls in quiz.js');
+  assert.ok(adminHtml.includes('data-tab="quiz"') && adminHtml.includes('quiz-bulk-modal'), 'Missing Quiz Management / Bulk Upload UI in admin/index.html');
+  assert.ok(adminJs.includes('bulkInsertQuizQuestions') && adminJs.includes('deleteBoard') && adminJs.includes('deleteClass'), 'Missing quiz bulk upload or board/class delete in admin.js');
+  assert.ok(migrationSql.includes('create table if not exists public.quiz_questions'), 'Missing quiz_questions table in migration');
+  assert.ok(migrationSql.includes('create table if not exists public.quiz_attempts'), 'Missing quiz_attempts table in migration');
+  assert.ok(migrationSql.includes('create table if not exists public.quiz_responses'), 'Missing quiz_responses table in migration');
+  assert.ok(migrationSql.includes('submit_quiz_attempt'), 'Missing server-side grading RPC in migration');
+});
+
+test('Clean PDF Viewer & Bookmarks Section: Watermarks removed and PDF + Quiz Bookmarks implemented', () => {
+  const viewerHtml = fs.readFileSync(path.join(__dirname, 'pages/viewer.html'), 'utf8');
+  const viewerJs = fs.readFileSync(path.join(__dirname, 'js/pages/viewer.js'), 'utf8');
+  const componentsCss = fs.readFileSync(path.join(__dirname, 'css/components.css'), 'utf8');
+  const bookmarksHtml = fs.readFileSync(path.join(__dirname, 'pages/bookmarks.html'), 'utf8');
+  const bookmarksJs = fs.readFileSync(path.join(__dirname, 'js/pages/bookmarks.js'), 'utf8');
+  const dbJs = fs.readFileSync(path.join(__dirname, 'js/services/db.js'), 'utf8');
+  const uiJs = fs.readFileSync(path.join(__dirname, 'js/utils/ui.js'), 'utf8');
+  const bmkMigration = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261129010000_quiz_bookmarks.sql'), 'utf8');
+
+  assert.ok(!viewerHtml.includes('pdf-user-watermark'), 'Watermark container should be removed from viewer.html');
+  assert.ok(!viewerJs.includes('pdf-user-watermark'), 'Watermark loop should be removed from viewer.js');
+  assert.ok(!componentsCss.includes('pdf-user-watermark'), 'Watermark CSS rules should be removed from components.css');
+  assert.ok(uiJs.includes("key: 'bookmarks'"), 'Missing Bookmarks tab in UI.renderStudyNav');
+  assert.ok(bookmarksHtml.includes('data-filter="all"') && bookmarksHtml.includes('bookmarked-pdfs-section'), 'Missing filter tabs or container in pages/bookmarks.html');
+  assert.ok(bookmarksJs.includes('getBookmarks') && bookmarksJs.includes('getQuizBookmarks'), 'Missing bookmark loading in js/pages/bookmarks.js');
+  assert.ok(dbJs.includes('saveQuizConfigBookmark') && dbJs.includes('toggleQuizQuestionBookmark'), 'Missing quiz bookmark methods in db.js');
+  assert.ok(bmkMigration.includes('create table if not exists public.quiz_bookmarks'), 'Missing quiz_bookmarks table in migration');
+  assert.ok(bmkMigration.includes('get_user_bookmarked_quiz_items'), 'Missing get_user_bookmarked_quiz_items RPC in migration');
+});
+
+// -------------------------------------------------------------
+// Test Suite 7: Priority 1 & Priority 2 Security Remediation
+// -------------------------------------------------------------
+const vm = require('vm');
+const asyncTests = [];
+function testAsync(name, fn) {
+  asyncTests.push({ name, fn });
 }
+
+test('Redirect Safety (SEC-02): getSafeRedirectUrl blocks javascript:, data:, vbscript:, //, backslashes & external origins', () => {
+  const authHtml = fs.readFileSync(path.join(__dirname, 'pages/auth.html'), 'utf8');
+  const fnMatch = authHtml.match(/function getSafeRedirectUrl\(rawTarget = null\)[\s\S]*?\n      \}/);
+  assert.ok(fnMatch, 'Could not locate getSafeRedirectUrl in pages/auth.html');
+
+  const sandbox = {
+    window: { location: { origin: 'https://boardsbuddy.vercel.app', href: 'https://boardsbuddy.vercel.app/pages/auth.html' } },
+    sessionStorage: { getItem: () => null },
+    redirectParam: null,
+    OAUTH_REDIRECT_KEY: 'bb_oauth_redirect',
+    URL,
+    decodeURIComponent
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fnMatch[0], sandbox);
+  const safeRedirect = sandbox.getSafeRedirectUrl;
+
+  assert.strictEqual(safeRedirect('javascript:alert(1)'), 'textbooks.html');
+  assert.strictEqual(safeRedirect('java%0ascript:alert(1)'), 'textbooks.html');
+  assert.strictEqual(safeRedirect('data:text/html,<script>alert(1)</script>'), 'textbooks.html');
+  assert.strictEqual(safeRedirect('vbscript:msgbox(1)'), 'textbooks.html');
+  assert.strictEqual(safeRedirect('https://evil.example/phish'), 'textbooks.html');
+  assert.strictEqual(safeRedirect('//evil.example/phish'), 'textbooks.html');
+  assert.strictEqual(safeRedirect('\\\\evil.example\\phish'), 'textbooks.html');
+  assert.strictEqual(safeRedirect('https://boardsbuddy.vercel.app/pages/notes.html?subject=1#top'), '/pages/notes.html?subject=1#top');
+  assert.strictEqual(safeRedirect('/pages/quiz.html'), '/pages/quiz.html');
+});
+
+test('XSS Hardening (SEC-03/04/05): UI.safeHttpUrl and UI.formatContent sanitize malicious inputs while preserving Markdown/Math', () => {
+  const uiJs = fs.readFileSync(path.join(__dirname, 'js/utils/ui.js'), 'utf8');
+  const sandbox = {
+    window: { location: { origin: 'https://boardsbuddy.vercel.app', pathname: '/pages/notes.html' }, BOARDSBUDDY_CONFIG: {} },
+    document: { addEventListener: () => {} },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    URL
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(uiJs, sandbox);
+  const UI = sandbox.window.UI;
+
+  assert.strictEqual(UI.safeHttpUrl('javascript:alert(document.cookie)'), '');
+  assert.strictEqual(UI.safeHttpUrl('data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=='), '');
+  assert.strictEqual(UI.safeHttpUrl('https://boardsbuddy.vercel.app/pages/viewer.html'), 'https://boardsbuddy.vercel.app/pages/viewer.html');
+
+  const formatted = UI.formatContent('# Heading\n**Bold** <img src=x onerror=alert(1)> <script>alert(1)</script>\nEquation: $a^2 + b^2 = c^2$\n`const x = 1;`');
+  assert.ok(!formatted.includes('<img'), 'Raw <img> tag must be escaped in formatContent');
+  assert.ok(!formatted.includes('<script'), 'Raw <script> tag must be escaped in formatContent');
+  assert.ok(formatted.includes('&lt;script&gt;'), 'Script tag should be HTML escaped');
+  assert.ok(formatted.includes('<strong>Bold</strong>'), 'Markdown bold formatting preserved');
+  assert.ok(formatted.includes('class="math-inline"') && formatted.includes('a^2 + b^2 = c^2'), 'Math inline formatting preserved');
+  assert.ok(formatted.includes('<code') && formatted.includes('const x = 1;'), 'Code block formatting preserved');
+});
+
+test('Private Storage Separation (SEC-01/SEC-11): StorageService routes textbooks vs private materials & migration SQL secures buckets', () => {
+  const storageJs = fs.readFileSync(path.join(__dirname, 'js/services/storage.js'), 'utf8');
+  const configJs = fs.readFileSync(path.join(__dirname, 'js/config.js'), 'utf8');
+  const sandbox = {
+    window: { location: { origin: 'https://boardsbuddy.vercel.app' } },
+    URL
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(configJs, sandbox);
+  vm.runInContext(storageJs, sandbox);
+  const StorageService = sandbox.window.StorageService;
+
+  assert.strictEqual(StorageService.getBucketForResourceType('textbook'), 'public-materials');
+  assert.strictEqual(StorageService.getBucketForResourceType('notes'), 'study-materials');
+  assert.strictEqual(StorageService.getBucketForResourceType('pyq'), 'study-materials');
+  assert.strictEqual(StorageService.isPublicBucket('public-materials'), true);
+  assert.strictEqual(StorageService.isPublicBucket('study-materials'), false);
+  const parsed = StorageService.parseStoragePath('study-materials/pyqs/12345_paper.pdf');
+  assert.deepStrictEqual(
+    { bucket: parsed.bucket, path: parsed.path },
+    { bucket: 'study-materials', path: 'pyqs/12345_paper.pdf' }
+  );
+
+  const migrationPath = path.join(__dirname, 'supabase/migrations/20261129040000_private_storage_and_upload_security.sql');
+  assert.ok(fs.existsSync(migrationPath), 'Missing 20261129040000_private_storage_and_upload_security.sql');
+  const sql = fs.readFileSync(migrationPath, 'utf8');
+  assert.ok(sql.includes("('study-materials', 'study-materials', false, 26214400"), 'study-materials must be private with 25MB limit');
+  assert.ok(sql.includes("('public-materials', 'public-materials', true, 26214400"), 'public-materials bucket must exist for public textbooks');
+  assert.ok(sql.includes("array['application/pdf']"), 'Allowed MIME type restriction missing for PDF buckets');
+  assert.ok(sql.includes('add column if not exists storage_bucket text'), 'Missing storage_bucket column migration');
+});
+
+test('Security Headers (SEC-06): vercel.json includes CSP, HSTS, Permissions-Policy and omits deprecated X-XSS-Protection', () => {
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'vercel.json'), 'utf8'));
+  const globalRule = vercelCfg.headers.find(h => h.source === '/(.*)');
+  assert.ok(globalRule, 'Missing global header rule in vercel.json');
+  const headersMap = Object.fromEntries(globalRule.headers.map(h => [h.key, h.value]));
+
+  assert.ok(headersMap['Content-Security-Policy'] && headersMap['Content-Security-Policy'].includes("object-src 'none'"), 'CSP missing or incomplete');
+  assert.ok(headersMap['Strict-Transport-Security'] && headersMap['Strict-Transport-Security'].includes('max-age=31536000'), 'Missing HSTS header');
+  assert.ok(headersMap['Permissions-Policy'], 'Missing Permissions-Policy header');
+  assert.strictEqual(headersMap['X-Content-Type-Options'], 'nosniff');
+  assert.strictEqual(headersMap['X-Frame-Options'], 'SAMEORIGIN');
+  assert.ok(!('X-XSS-Protection' in headersMap), 'Deprecated X-XSS-Protection header should be removed');
+});
+
+test('SRI & Version Pinning (SEC-09): All HTML CDN scripts use pinned versions with SHA-384 integrity and crossorigin=anonymous', () => {
+  const htmlFiles = [
+    'index.html',
+    'admin/index.html',
+    'admin/login.html',
+    ...fs.readdirSync(path.join(__dirname, 'pages')).filter(f => f.endsWith('.html')).map(f => path.join('pages', f))
+  ];
+  for (const rel of htmlFiles) {
+    const html = fs.readFileSync(path.join(__dirname, rel), 'utf8');
+    const cdnScripts = html.match(/<script\b[^>]*https:\/\/cdn\.jsdelivr\.net[^>]*>/gi) || [];
+    for (const tag of cdnScripts) {
+      assert.ok(!/@supabase\/supabase-js@2(["'\s>])/.test(tag), `Unpinned supabase-js@2 in ${rel}`);
+      assert.ok(!/mathjax@3\//.test(tag), `Unpinned mathjax@3 in ${rel}`);
+      assert.ok(/integrity="sha384-[A-Za-z0-9+/=]+"/.test(tag), `Missing sha384 integrity attribute in ${rel}: ${tag}`);
+      assert.ok(/crossorigin="anonymous"/.test(tag), `Missing crossorigin="anonymous" in ${rel}: ${tag}`);
+    }
+  }
+});
+
+test('Fail-Closed Production Guard (SEC-08): Production origin disables silent demo fallback and blocks fake admin elevation', () => {
+  const configJs = fs.readFileSync(path.join(__dirname, 'js/config.js'), 'utf8');
+  const clientJs = fs.readFileSync(path.join(__dirname, 'js/supabase-client.js'), 'utf8');
+  const mockSeedJs = fs.readFileSync(path.join(__dirname, 'js/data/mock-seed.js'), 'utf8');
+  const store = {};
+  const bannerNodes = [];
+  const prodSandbox = {
+    window: { location: { hostname: 'boardsbuddy.vercel.app', protocol: 'https:', origin: 'https://boardsbuddy.vercel.app' } },
+    document: {
+      body: { prepend: (n) => bannerNodes.push(n) },
+      getElementById: () => null,
+      createElement: () => ({ style: {}, setAttribute: () => {} })
+    },
+    localStorage: {
+      getItem: (k) => store[k] || null,
+      setItem: (k, v) => { store[k] = v; }
+    },
+    console: { log: () => {}, info: () => {}, warn: () => {}, error: () => {} }
+  };
+  vm.createContext(prodSandbox);
+  vm.runInContext(configJs, prodSandbox);
+  vm.runInContext(mockSeedJs, prodSandbox);
+  vm.runInContext(clientJs, prodSandbox);
+
+  assert.strictEqual(prodSandbox.window.BoardsBuddyClient.isLive(), false);
+  assert.strictEqual(prodSandbox.window.BoardsBuddyClient.isDemoAllowed(), false);
+  assert.strictEqual(Object.keys(store).length, 0, 'Demo seed data must NOT populate localStorage on production origin');
+  assert.strictEqual(bannerNodes.length, 1, 'Blocking service-unavailable banner must render on production failure');
+});
+
+testAsync('Upload Signature Validation (SEC-07): StorageService rejects spoofed HTML/EXE payloads masquerading as PDF', async () => {
+  const storageJs = fs.readFileSync(path.join(__dirname, 'js/services/storage.js'), 'utf8');
+  const configJs = fs.readFileSync(path.join(__dirname, 'js/config.js'), 'utf8');
+  const sandbox = { window: { location: { origin: 'https://boardsbuddy.vercel.app' } }, Uint8Array, URL };
+  vm.createContext(sandbox);
+  vm.runInContext(configJs, sandbox);
+  vm.runInContext(storageJs, sandbox);
+  const StorageService = sandbox.window.StorageService;
+
+  const makeMockFile = (name, type, headerStr) => ({
+    name,
+    type,
+    size: 1024,
+    slice: () => ({
+      arrayBuffer: async () => new TextEncoder().encode(headerStr).buffer
+    })
+  });
+
+  // Valid %PDF- passes
+  const mime = await StorageService.validateFileSignature(makeMockFile('notes.pdf', 'application/pdf', '%PDF-1.7\n'));
+  assert.strictEqual(mime, 'application/pdf');
+
+  // Spoofed <script> PDF fails
+  await assert.rejects(
+    () => StorageService.validateFileSignature(makeMockFile('evil.pdf', 'application/pdf', '<script>alert(1)</script>')),
+    /executable or HTML payload|Invalid PDF file signature/i
+  );
+});
+
+testAsync('Private Access & Auth Guard (SEC-01/SEC-08): Logged-out requests to private PDFs & production signIn fail closed', async () => {
+  const configJs = fs.readFileSync(path.join(__dirname, 'js/config.js'), 'utf8');
+  const clientJs = fs.readFileSync(path.join(__dirname, 'js/supabase-client.js'), 'utf8');
+  const authJs = fs.readFileSync(path.join(__dirname, 'js/services/auth.js'), 'utf8');
+  const storageJs = fs.readFileSync(path.join(__dirname, 'js/services/storage.js'), 'utf8');
+  const sandbox = {
+    window: { location: { hostname: 'boardsbuddy.vercel.app', protocol: 'https:', origin: 'https://boardsbuddy.vercel.app', pathname: '/pages/auth.html' } },
+    document: { body: null, addEventListener: () => {} },
+    localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    console: { log: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+    URL
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(configJs, sandbox);
+  vm.runInContext(clientJs, sandbox);
+  vm.runInContext(authJs, sandbox);
+  vm.runInContext(storageJs, sandbox);
+
+  await assert.rejects(
+    () => sandbox.window.AuthService.signIn('admin@attacker.com', 'secret123'),
+    /disabled in production|unavailable/i
+  );
+  assert.strictEqual(await sandbox.window.AuthService.checkIsAdmin(), false);
+  await assert.rejects(
+    () => sandbox.window.StorageService.getPdfSource({ type: 'pyq', file_url: 'study-materials/pyqs/secret.pdf' }),
+    /Authentication required|unavailable/i
+  );
+});
+
+(async () => {
+  for (const t of asyncTests) {
+    totalTests++;
+    try {
+      await t.fn();
+      console.log(`✅ [PASS] ${t.name}`);
+      passedTests++;
+    } catch (err) {
+      console.error(`❌ [FAIL] ${t.name}`);
+      console.error(`   Error: ${err.message}`);
+    }
+  }
+
+  console.log(`\n======================================================`);
+  console.log(`Summary: ${passedTests} / ${totalTests} test assertions PASSED.`);
+  console.log(`======================================================\n`);
+
+  if (passedTests !== totalTests) {
+    process.exit(1);
+  }
+})();

@@ -13,7 +13,12 @@ const CONFIG = {
   SUPABASE_ANON_KEY: window.ENV?.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNja25vemdmdndtYXRkemZ0bGFrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI5MjIwMDQsImV4cCI6MjEwODQ5ODAwNH0.xUzVHqAOs3nfD-2ttrq0l1rrSjKZ7LbZaTO1uKIFj9s',
 
   // Storage Buckets
+  // Set false to disable localStorage demo fallback even on localhost.
+  // Production domains ALWAYS disable demo fallback automatically.
+  ALLOW_LOCAL_DEMO_MODE: true,
+
   STORAGE_BUCKETS: {
+    PUBLIC_MATERIALS: 'public-materials',
     MATERIALS: 'study-materials',
     THUMBNAILS: 'chapter-thumbnails'
   },
@@ -31,11 +36,18 @@ const CONFIG = {
     THEME: 'boardsbuddy_theme',
     SELECTED_BOARD: 'boardsbuddy_selected_board',
     SELECTED_CLASS: 'boardsbuddy_selected_class',
+    SELECTED_BOARD_ID: 'boardsbuddy_selected_board_id',
+    SELECTED_CLASS_ID: 'boardsbuddy_selected_class_id',
     SELECTED_SUBJECT: 'boardsbuddy_selected_subject',
     USER_SESSION: 'boardsbuddy_user_session',
+    MOCK_DB_BOARDS: 'boardsbuddy_mock_boards_v1',
+    MOCK_DB_CLASSES: 'boardsbuddy_mock_classes_v1',
     MOCK_DB_RESOURCES: 'boardsbuddy_mock_resources_v1',
     MOCK_DB_CHAPTERS: 'boardsbuddy_mock_chapters_v1',
-    MOCK_DB_SUBJECTS: 'boardsbuddy_mock_subjects_v1'
+    MOCK_DB_SUBJECTS: 'boardsbuddy_mock_subjects_v1',
+    MOCK_DB_QUIZ_QUESTIONS: 'boardsbuddy_mock_quiz_questions_v1',
+    MOCK_DB_QUIZ_ATTEMPTS: 'boardsbuddy_mock_quiz_attempts_v1',
+    MOCK_DB_CONTACT_MESSAGES: 'boardsbuddy_mock_contact_messages_v1'
   }
 };
 

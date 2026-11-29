@@ -18,7 +18,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const container = document.getElementById('solutions-container');
 
   try {
-    const subjects = await DbService.getSubjects();
+    const ctx = await DbService.getActiveSelectionContext();
+    const subjects = await DbService.getSubjects(ctx.boardId, ctx.classId);
 
     dropdown.innerHTML = '<option value="">Choose a subject</option>';
     subjects.forEach(sub => {
@@ -27,6 +28,22 @@ document.addEventListener('DOMContentLoaded', async () => {
       opt.textContent = sub.name;
       dropdown.appendChild(opt);
     });
+
+    if (subjects.length === 0) {
+      promptBox.innerHTML = `
+        <div class="selection-card-header">
+          <div class="icon-circle">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          </div>
+          <h2>Coming Soon</h2>
+          <p>Study materials for this board and class are coming soon.</p>
+          <a href="select.html" class="btn btn-sm btn-primary" style="margin-top: 1rem;">Switch Board / Class</a>
+        </div>
+      `;
+      promptBox.classList.remove('hidden');
+      container.classList.add('hidden');
+      return;
+    }
 
     async function selectSubject(subjectId) {
       if (!subjectId) {
@@ -70,17 +87,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       container.innerHTML = solutions.map(sol => {
         const chapter = chapters.find(c => c.id === sol.chapter_id);
-        const viewerUrl = `viewer.html?resourceId=${sol.id}&type=pyq_solution`;
+        const viewerUrl = `viewer.html?resourceId=${encodeURIComponent(sol.id)}&type=pyq_solution`;
 
         return `
-          <div class="solution-box" id="sol-${sol.id}">
+          <div class="solution-box" id="sol-${UI.escapeHtml(sol.id)}">
             <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.75rem;">
               <div>
                 <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem;">
-                  <span class="badge badge-warning">SSC ${sol.year || 'Exam'}</span>
-                  ${chapter ? `<span class="badge badge-secondary">Ch ${chapter.chapter_number}: ${chapter.title}</span>` : ''}
+                  <span class="badge badge-warning">Exam ${UI.escapeHtml(sol.year || 'Board')}</span>
+                  ${chapter ? `<span class="badge badge-secondary">Ch ${UI.escapeHtml(chapter.chapter_number)}: ${UI.escapeHtml(chapter.title)}</span>` : ''}
                 </div>
-                <h3 style="font-size: 1.15rem; line-height: 1.35;">${sol.title}</h3>
+                <h3 style="font-size: 1.15rem; line-height: 1.35;">${UI.escapeHtml(sol.title)}</h3>
               </div>
               <a href="${viewerUrl}" class="btn btn-sm btn-outline" title="Open in dedicated viewer with chapter sidebar">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
@@ -120,6 +137,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   } catch (err) {
     console.error('Error loading PYQ solutions:', err);
-    loading.innerHTML = `<div class="form-error">Error: ${err.message}</div>`;
+    loading.innerHTML = `<div class="form-error">Error: ${UI.escapeHtml(err.message)}</div>`;
   }
 });

@@ -10,6 +10,8 @@ const endpoints = [
   '/pages/pyqs.html',
   '/pages/chapterwise-pyqs.html',
   '/pages/pyq-solutions.html',
+  '/pages/quiz.html',
+  '/pages/bookmarks.html',
   '/pages/viewer.html',
   '/pages/auth.html',
   '/pages/profile.html',
@@ -29,6 +31,8 @@ const endpoints = [
   '/pyqs',
   '/chapterwise-pyqs',
   '/pyq-solutions',
+  '/quiz',
+  '/bookmarks',
   '/auth',
   '/profile',
   '/admin/login.html',
@@ -51,13 +55,17 @@ const endpoints = [
   '/js/pages/pyqs.js',
   '/js/pages/chapterwise-pyqs.js',
   '/js/pages/pyq-solutions.js',
+  '/js/pages/quiz.js',
+  '/js/pages/bookmarks.js',
   '/js/pages/viewer.js',
   '/js/pages/admin.js'
 ];
 
+const PORT = process.env.PORT || 3000;
+
 async function checkUrl(endpoint) {
   return new Promise((resolve) => {
-    http.get(`http://localhost:3000${endpoint}`, (res) => {
+    http.get(`http://localhost:${PORT}${endpoint}`, (res) => {
       resolve({ endpoint, status: res.statusCode });
     }).on('error', (err) => {
       resolve({ endpoint, status: err.message });
@@ -66,7 +74,7 @@ async function checkUrl(endpoint) {
 }
 
 async function runTests() {
-  console.log(`Verifying all ${endpoints.length} routes & static assets on http://localhost:3000...\n`);
+  console.log(`Verifying all ${endpoints.length} routes & static assets on http://localhost:${PORT}...\n`);
   let passed = 0;
   let failed = 0;
 

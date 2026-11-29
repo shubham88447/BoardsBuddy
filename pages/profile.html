@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="../css/layout.css">
   <link rel="stylesheet" href="../css/components.css">
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
 </head>
 <body>
 
@@ -59,10 +59,11 @@
         </div>
         <div>
           <h1 id="profile-name" style="font-size: 1.6rem; margin-bottom: 0.25rem;">Student Name</h1>
-          <p id="profile-email" class="text-muted" style="font-size: 0.9rem; margin-bottom: 0.25rem;">student@example.com</p>
-          <div style="display: flex; gap: 0.5rem; align-items: center;">
+          <p id="profile-email" class="text-muted" style="font-size: 0.9rem; margin-bottom: 0.35rem;">student@example.com</p>
+          <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
             <span class="badge badge-primary" id="profile-curriculum-badge">Maharashtra Board • Class 10</span>
             <a href="select.html" style="font-size: 0.75rem; text-decoration: underline;">Change</a>
+            <span id="profile-joined-date" style="font-size: 0.78rem; color: var(--text-muted);"></span>
           </div>
         </div>
       </div>
@@ -80,16 +81,31 @@
       <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.75rem;">
         <h3 style="font-size: 1.15rem; display: flex; align-items: center; gap: 0.5rem;">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-          <span>Class 10 Syllabus Completion</span>
+          <span id="progress-title">Syllabus Completion</span>
         </h3>
         <span style="font-weight: 700; color: var(--primary-600);" id="progress-percent">0%</span>
       </div>
       <div class="upload-progress-bar" style="margin-top: 0; height: 10px;">
         <div class="upload-progress-fill" id="progress-bar-fill" style="width: 0%;"></div>
       </div>
-      <div style="display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 0.85rem; color: var(--text-muted);">
-        <span id="progress-chapters-count">0 of 33 chapters completed</span>
-        <span>Target: SSC Board Exams 2026</span>
+      <div style="display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 0.85rem; color: var(--text-muted); flex-wrap: wrap; gap: 0.5rem;">
+        <span id="progress-chapters-count">0 chapters completed</span>
+        <span id="progress-target-label">Board Exam Prep</span>
+      </div>
+    </div>
+
+    <!-- Recent Quiz Attempts Section -->
+    <div class="table-container" style="margin-bottom: 2rem;">
+      <div class="table-header-bar">
+        <div>
+          <h3 style="font-size: 1.15rem; margin-bottom: 0.25rem;">Recent Quiz Attempts</h3>
+          <p style="font-size: 0.85rem; color: var(--text-muted);">Track your chapter-wise MCQ quiz scores and review answers anytime.</p>
+        </div>
+        <a href="quiz.html" class="btn btn-sm btn-primary">Take a Quiz &rarr;</a>
+      </div>
+
+      <div id="profile-quiz-attempts-list" style="padding: 1rem;">
+        <div class="text-center text-muted" style="padding: 2rem;">No quiz attempts recorded yet. Try a chapter-wise quiz!</div>
       </div>
     </div>
 
@@ -97,14 +113,17 @@
     <div class="table-container">
       <div class="table-header-bar">
         <div>
-          <h3 style="font-size: 1.15rem; margin-bottom: 0.25rem;">Saved Bookmarks</h3>
-          <p style="font-size: 0.85rem; color: var(--text-muted);">Study materials and formula sheets you have saved for fast access.</p>
+          <h3 style="font-size: 1.15rem; margin-bottom: 0.25rem;">Saved Bookmarks (PDFs & Quizzes)</h3>
+          <p style="font-size: 0.85rem; color: var(--text-muted);">Study materials, PDFs, and quizzes you have saved for fast access.</p>
         </div>
-        <span class="badge badge-primary" id="bookmarks-count-badge">0 Bookmarks</span>
+        <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+          <span class="badge badge-primary" id="bookmarks-count-badge">0 Bookmarks</span>
+          <a href="bookmarks.html" class="btn btn-sm btn-outline">Open Bookmarks Section &rarr;</a>
+        </div>
       </div>
 
       <div id="bookmarks-list" style="padding: 1rem;">
-        <div class="text-center text-muted" style="padding: 2.5rem;">No bookmarked resources yet. Click the "Bookmark" button while reading any chapter in the Study Viewer!</div>
+        <div class="text-center text-muted" style="padding: 2.5rem;">No bookmarked resources or quizzes yet. Click the "Bookmark" button while reading any PDF or taking a quiz!</div>
       </div>
     </div>
   </main>
@@ -139,48 +158,121 @@
         return;
       }
 
-      const name = user.user_metadata?.full_name || user.email?.split('@')[0] || 'Student';
+      const name = user.user_metadata?.full_name || user.user_metadata?.name || user.email?.split('@')[0] || 'Student';
+      const avatarUrl = user.user_metadata?.avatar_url || user.user_metadata?.picture || null;
       document.getElementById('profile-name').textContent = name;
-      document.getElementById('profile-email').textContent = user.email;
-      document.getElementById('profile-avatar-circle').textContent = name.charAt(0).toUpperCase();
+      document.getElementById('profile-email').textContent = user.email || '';
 
-      const board = localStorage.getItem(BOARDSBUDDY_CONFIG.STORAGE_KEYS.SELECTED_BOARD) || 'Maharashtra State Board';
-      const cls = localStorage.getItem(BOARDSBUDDY_CONFIG.STORAGE_KEYS.SELECTED_CLASS) || 'Class 10';
-      document.getElementById('profile-curriculum-badge').textContent = `${board} • ${cls}`;
+      const avatarCircle = document.getElementById('profile-avatar-circle');
+      if (avatarUrl) {
+        avatarCircle.innerHTML = `<img src="${UI.escapeHtml(avatarUrl)}" alt="${UI.escapeHtml(name)}" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" onerror="this.parentElement.textContent='${UI.escapeHtml(name.charAt(0).toUpperCase())}'">`;
+      } else {
+        avatarCircle.textContent = name.charAt(0).toUpperCase();
+      }
 
-      // Progress
-      const progress = await DbService.getStudentProgress(user.id);
-      const completed = progress.filter(p => p.status === 'completed').length;
-      const totalChapters = 33;
-      const pct = Math.min(100, Math.round((completed / totalChapters) * 100));
+      const joinedEl = document.getElementById('profile-joined-date');
+      if (joinedEl && user.created_at) {
+        joinedEl.textContent = `• Joined ${new Date(user.created_at).toLocaleDateString()}`;
+      }
+
+      const ctx = await DbService.getActiveSelectionContext();
+      document.getElementById('profile-curriculum-badge').textContent = `${ctx.boardName} • ${ctx.className}`;
+      const progressTitleEl = document.getElementById('progress-title');
+      if (progressTitleEl) progressTitleEl.textContent = `${ctx.className} Syllabus Completion`;
+      const targetLabelEl = document.getElementById('progress-target-label');
+      if (targetLabelEl) targetLabelEl.textContent = `Curriculum: ${ctx.boardName}`;
+
+      // Progress (dynamically count chapters in active curriculum)
+      const [progress, subjects] = await Promise.all([
+        DbService.getStudentProgress(user.id),
+        DbService.getSubjects(ctx.boardId, ctx.classId)
+      ]);
+      const chaptersNested = await Promise.all((subjects || []).map(s => DbService.getChapters(s.id)));
+      const allActiveChapterIds = new Set(chaptersNested.flat().map(ch => ch.id));
+      const totalChapters = allActiveChapterIds.size || 33;
+      const completed = progress.filter(p => p.status === 'completed' && (allActiveChapterIds.size === 0 || allActiveChapterIds.has(p.chapter_id))).length;
+      const pct = totalChapters > 0 ? Math.min(100, Math.round((completed / totalChapters) * 100)) : 0;
 
       document.getElementById('progress-percent').textContent = pct + '%';
       document.getElementById('progress-bar-fill').style.width = pct + '%';
       document.getElementById('progress-chapters-count').textContent = `${completed} of ${totalChapters} chapters completed`;
 
-      // Bookmarks
-      const bookmarks = await DbService.getBookmarks(user.id);
-      const bookmarksList = document.getElementById('bookmarks-list');
-      const countBadge = document.getElementById('bookmarks-count-badge');
-      countBadge.textContent = `${bookmarks.length} Bookmark${bookmarks.length === 1 ? '' : 's'}`;
-
-      if (bookmarks.length > 0) {
-        const resources = await Promise.all(bookmarks.map(b => DbService.getResourceById(b.resource_id)));
-        const validResources = resources.filter(Boolean);
-
-        if (validResources.length > 0) {
-          bookmarksList.innerHTML = validResources.map(r => `
-            <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.85rem 1rem; border-bottom: 1px solid var(--border-subtle); gap: 1rem;">
+      // Quiz Attempts
+      try {
+        const attempts = await DbService.getUserQuizAttempts(user.id);
+        const attemptsContainer = document.getElementById('profile-quiz-attempts-list');
+        if (attempts && attempts.length > 0 && attemptsContainer) {
+          attemptsContainer.innerHTML = attempts.map(a => `
+            <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.85rem 1rem; border-bottom: 1px solid var(--border-subtle); gap: 1rem; flex-wrap: wrap;">
               <div>
-                <div style="font-weight: 600; font-size: 0.95rem;">${r.title}</div>
-                <div style="font-size: 0.8rem; color: var(--text-muted);">${r.subjects?.name || 'Class 10'} • ${r.type.toUpperCase().replace('_', ' ')}</div>
+                <div style="font-weight: 600; font-size: 0.95rem;">${UI.escapeHtml(a.subjects?.name || 'Subject Quiz')}</div>
+                <div style="font-size: 0.8rem; color: var(--text-muted);">
+                  Score: <strong>${a.score}/${a.question_count}</strong> (${Math.round(Number(a.percentage) || 0)}%) • ${UI.escapeHtml((a.difficulty || 'mixed').toUpperCase())} • ${new Date(a.submitted_at).toLocaleDateString()}
+                </div>
               </div>
-              <div style="display: flex; gap: 0.5rem;">
-                <a href="viewer.html?resourceId=${r.id}" class="btn btn-sm btn-primary">Open &rarr;</a>
-              </div>
+              <a href="quiz.html?reviewAttemptId=${encodeURIComponent(a.id)}" class="btn btn-sm btn-outline">Review Answers &rarr;</a>
             </div>
           `).join('');
         }
+      } catch (quizErr) {
+        console.warn('Could not load quiz attempts:', quizErr);
+      }
+
+      // Bookmarks (PDFs & Quizzes)
+      const [bookmarks, quizBookmarks] = await Promise.all([
+        DbService.getBookmarks(user.id).catch(() => []),
+        DbService.getQuizBookmarks(user.id).catch(() => [])
+      ]);
+      const bookmarksList = document.getElementById('bookmarks-list');
+      const countBadge = document.getElementById('bookmarks-count-badge');
+
+      const resolvedResources = await Promise.all(
+        (bookmarks || []).map(async b => {
+          if (b.resources) return b.resources;
+          try {
+            return await DbService.getResourceById(b.resource_id);
+          } catch (_) {
+            return null;
+          }
+        })
+      );
+      const validResources = resolvedResources.filter(Boolean);
+      const totalSaved = validResources.length + (quizBookmarks || []).length;
+      countBadge.textContent = `${totalSaved} Bookmark${totalSaved === 1 ? '' : 's'}`;
+
+      if (totalSaved > 0) {
+        const resItemsHtml = validResources.map(r => `
+          <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.85rem 1rem; border-bottom: 1px solid var(--border-subtle); gap: 1rem; flex-wrap: wrap;">
+            <div>
+              <div style="font-weight: 600; font-size: 0.95rem;">${UI.escapeHtml(r.title)}</div>
+              <div style="font-size: 0.8rem; color: var(--text-muted);">${UI.escapeHtml(r.subjects?.name || ctx.className)} • ${UI.escapeHtml(r.type.toUpperCase().replace(/_/g, ' '))}</div>
+            </div>
+            <div style="display: flex; gap: 0.5rem;">
+              <a href="viewer.html?resourceId=${encodeURIComponent(r.id)}&type=${encodeURIComponent(r.type || 'notes')}" class="btn btn-sm btn-primary">Open &rarr;</a>
+            </div>
+          </div>
+        `).join('');
+
+        const quizItemsHtml = (quizBookmarks || []).map(qb => {
+          const chIdsParam = Array.isArray(qb.chapter_ids) && qb.chapter_ids.length ? qb.chapter_ids.join(',') : '';
+          const targetUrl = qb.bookmark_type === 'question'
+            ? `bookmarks.html`
+            : `quiz.html?subjectId=${encodeURIComponent(qb.subject_id || '')}&chapterIds=${encodeURIComponent(chIdsParam)}&count=${encodeURIComponent(qb.question_count || 5)}&difficulty=${encodeURIComponent(qb.difficulty || 'mixed')}`;
+
+          return `
+            <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.85rem 1rem; border-bottom: 1px solid var(--border-subtle); gap: 1rem; flex-wrap: wrap;">
+              <div>
+                <div style="font-weight: 600; font-size: 0.95rem;">${UI.escapeHtml(qb.title || qb.question?.question_text || qb.subject_name || 'Saved Quiz')}</div>
+                <div style="font-size: 0.8rem; color: var(--text-muted);">${UI.escapeHtml(qb.subject_name || 'Quiz')} • ${qb.bookmark_type === 'question' ? 'BOOKMARKED MCQ' : 'SAVED QUIZ'}</div>
+              </div>
+              <div style="display: flex; gap: 0.5rem;">
+                <a href="${targetUrl}" class="btn btn-sm btn-outline">Open &rarr;</a>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        bookmarksList.innerHTML = resItemsHtml + quizItemsHtml;
       }
 
       document.getElementById('profile-logout-btn')?.addEventListener('click', () => {
