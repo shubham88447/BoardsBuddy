@@ -284,9 +284,10 @@ const UI = (function () {
 
       if (user) {
         const name = user.user_metadata?.full_name || user.user_metadata?.name || user.email?.split('@')[0] || 'Student';
-        const avatarUrl = user.user_metadata?.avatar_url || user.user_metadata?.picture || null;
-        const avatarMarkup = avatarUrl
-          ? `<img src="${escapeHtml(avatarUrl)}" alt="" class="header-user-avatar" referrerpolicy="no-referrer" onerror="this.style.display='none';this.nextElementSibling.style.display='inline-block';"><svg style="display:none;" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`
+        const rawAvatarUrl = user.user_metadata?.avatar_url || user.user_metadata?.picture || null;
+        const safeAvatarUrl = safeHttpUrl(rawAvatarUrl);
+        const avatarMarkup = safeAvatarUrl
+          ? `<img src="${escapeHtml(safeAvatarUrl)}" alt="" class="header-user-avatar" referrerpolicy="no-referrer"><svg style="display:none;" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`
           : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
 
         userContainer.innerHTML = `
@@ -299,6 +300,11 @@ const UI = (function () {
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           </button>
         `;
+        const avatarImg = userContainer.querySelector('.header-user-avatar');
+        avatarImg?.addEventListener('error', () => {
+          avatarImg.style.display = 'none';
+          if (avatarImg.nextElementSibling) avatarImg.nextElementSibling.style.display = 'inline-block';
+        });
         document.getElementById('logout-btn')?.addEventListener('click', () => {
           window.AuthService.signOut();
         });

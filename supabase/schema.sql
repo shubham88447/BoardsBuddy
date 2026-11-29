@@ -1102,13 +1102,39 @@ create policy "Public read access for public-materials and thumbnails"
   on storage.objects for select to public
   using (bucket_id in ('public-materials', 'chapter-thumbnails'));
 
-create policy "Legacy public read access for existing textbook objects"
+create policy "Public read access for published textbook objects in legacy bucket"
   on storage.objects for select to public
-  using (bucket_id = 'study-materials' and name like 'textbooks/%');
+  using (
+    bucket_id = 'study-materials'
+    and exists (
+      select 1
+      from public.resources r
+      where r.is_published = true
+        and r.type = 'textbook'
+        and (
+          r.storage_path = objects.name
+          or right(split_part(coalesce(r.file_url, ''), '?', 1), length(objects.name) + 1) = '/' || objects.name
+        )
+    )
+  );
 
 create policy "Authenticated users can read private study materials"
   on storage.objects for select to authenticated
-  using (bucket_id = 'study-materials');
+  using (
+    bucket_id = 'study-materials'
+    and (
+      public.is_admin()
+      or exists (
+        select 1
+        from public.resources r
+        where r.is_published = true
+          and (
+            r.storage_path = objects.name
+            or right(split_part(coalesce(r.file_url, ''), '?', 1), length(objects.name) + 1) = '/' || objects.name
+          )
+      )
+    )
+  );
 
 create policy "Admins can upload study assets"
   on storage.objects for insert to authenticated

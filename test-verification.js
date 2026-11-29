@@ -519,6 +519,17 @@ test('Security Headers (SEC-06): vercel.json includes CSP, HSTS, Permissions-Pol
   assert.strictEqual(headersMap['X-Content-Type-Options'], 'nosniff');
   assert.strictEqual(headersMap['X-Frame-Options'], 'SAMEORIGIN');
   assert.ok(!('X-XSS-Protection' in headersMap), 'Deprecated X-XSS-Protection header should be removed');
+  if (vercelCfg.cleanUrls) {
+    assert.ok(vercelCfg.rewrites.every(r => !r.destination.endsWith('.html')), 'cleanUrls: true rewrites should use extensionless /pages/* destinations');
+  }
+
+  const profileHtml = fs.readFileSync(path.join(__dirname, 'pages/profile.html'), 'utf8');
+  const uiJs = fs.readFileSync(path.join(__dirname, 'js/utils/ui.js'), 'utf8');
+  assert.ok(profileHtml.includes('UI.safeHttpUrl(avatarUrl)') && !profileHtml.includes('onerror='), 'profile.html avatar must validate protocol and avoid inline onerror');
+  assert.ok(uiJs.includes('safeHttpUrl(rawAvatarUrl)') && !uiJs.includes('onerror="this.style'), 'ui.js header avatar must validate protocol and avoid inline onerror');
+
+  const finalSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261129050000_complete_production_security_fix.sql'), 'utf8');
+  assert.ok(finalSql.includes('pg_policies') && finalSql.includes('quiz_bookmarks'), 'Comprehensive migration 20261129050000 missing dynamic policy cleanup or quiz_bookmarks');
 });
 
 test('SRI & Version Pinning (SEC-09): All HTML CDN scripts use pinned versions with SHA-384 integrity and crossorigin=anonymous', () => {

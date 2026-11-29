@@ -164,10 +164,21 @@
       document.getElementById('profile-email').textContent = user.email || '';
 
       const avatarCircle = document.getElementById('profile-avatar-circle');
-      if (avatarUrl) {
-        avatarCircle.innerHTML = `<img src="${UI.escapeHtml(avatarUrl)}" alt="${UI.escapeHtml(name)}" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" onerror="this.parentElement.textContent='${UI.escapeHtml(name.charAt(0).toUpperCase())}'">`;
+      const safeAvatarUrl = UI.safeHttpUrl(avatarUrl);
+      const initialChar = (name || 'S').charAt(0).toUpperCase();
+      if (safeAvatarUrl) {
+        avatarCircle.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = safeAvatarUrl;
+        img.alt = name;
+        img.referrerPolicy = 'no-referrer';
+        img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:50%;';
+        img.addEventListener('error', () => {
+          avatarCircle.textContent = initialChar;
+        });
+        avatarCircle.appendChild(img);
       } else {
-        avatarCircle.textContent = name.charAt(0).toUpperCase();
+        avatarCircle.textContent = initialChar;
       }
 
       const joinedEl = document.getElementById('profile-joined-date');

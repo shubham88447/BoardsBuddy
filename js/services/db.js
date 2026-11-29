@@ -1211,17 +1211,21 @@ const DbService = (function () {
     const cleanData = { ...resourceData };
     if ('file_url' in cleanData) {
       cleanData.file_url = cleanData.file_url ? validateResourceUrlField(cleanData.file_url, 'file URL') : null;
+      if (!cleanData.storage_bucket || !cleanData.storage_path) {
+        const parsedStorage = cleanData.file_url && window.StorageService?.parseStoragePath
+          ? window.StorageService.parseStoragePath(cleanData.file_url)
+          : null;
+        if (parsedStorage) {
+          cleanData.storage_bucket = parsedStorage.bucket;
+          cleanData.storage_path = parsedStorage.path;
+        } else {
+          cleanData.storage_bucket = null;
+          cleanData.storage_path = null;
+        }
+      }
     }
     if ('external_url' in cleanData) {
       cleanData.external_url = cleanData.external_url ? validateResourceUrlField(cleanData.external_url, 'external URL') : null;
-    }
-
-    if ((!cleanData.storage_bucket || !cleanData.storage_path) && cleanData.file_url && window.StorageService?.parseStoragePath) {
-      const parsedStorage = window.StorageService.parseStoragePath(cleanData.file_url);
-      if (parsedStorage) {
-        cleanData.storage_bucket = parsedStorage.bucket;
-        cleanData.storage_path = parsedStorage.path;
-      }
     }
 
     if (cleanData.board_id && cleanData.class_id && cleanData.subject_id) {
