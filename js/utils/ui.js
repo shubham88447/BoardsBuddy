@@ -347,35 +347,47 @@ const UI = (function () {
       const resultsContainer = dialog.querySelector('#search-dialog-results');
 
       let debounceTimer = null;
+      let latestSearchReqId = 0;
       input.addEventListener('input', () => {
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(async () => {
           const query = input.value.trim();
+          const reqId = ++latestSearchReqId;
           if (!query) {
             resultsContainer.innerHTML = '<div class="text-center text-muted" style="padding: 2rem;">Type to start searching...</div>';
+            return;
+          }
+          if (query.length < 2) {
+            resultsContainer.innerHTML = '<div class="text-center text-muted" style="padding: 2rem;">Enter at least 2 characters to search...</div>';
             return;
           }
 
           resultsContainer.innerHTML = '<div class="text-center text-muted" style="padding: 2rem;">Searching...</div>';
           if (window.DbService) {
-            const results = await window.DbService.searchResources(query);
-            if (results.length === 0) {
-              resultsContainer.innerHTML = `<div class="text-center text-muted" style="padding: 2rem;">No study materials found for "${escapeHtml(query)}".</div>`;
-              return;
+            try {
+              const results = await window.DbService.searchResources(query);
+              if (reqId !== latestSearchReqId) return; // Discard stale responses
+              if (results.length === 0) {
+                resultsContainer.innerHTML = `<div class="text-center text-muted" style="padding: 2rem;">No study materials found for "${escapeHtml(query)}".</div>`;
+                return;
+              }
+
+              const isPages = window.location.pathname.includes('/pages/');
+              const viewerUrl = isPages ? 'viewer.html' : 'pages/viewer.html';
+
+              resultsContainer.innerHTML = results.map(r => `
+                <a href="${viewerUrl}?resourceId=${encodeURIComponent(r.id)}&type=${encodeURIComponent(r.type || 'notes')}" class="search-result-item">
+                  <div>
+                    <div style="font-weight: 600; font-size: 0.95rem;">${escapeHtml(r.title)}</div>
+                    <div style="font-size: 0.8rem; color: var(--text-muted);">${escapeHtml(r.subjects?.name || 'Study Resource')} • ${escapeHtml((r.type || '').toUpperCase().replace('_', ' '))}</div>
+                  </div>
+                  <span class="badge badge-primary">${escapeHtml(r.type)}</span>
+                </a>
+              `).join('');
+            } catch (err) {
+              if (reqId !== latestSearchReqId) return;
+              resultsContainer.innerHTML = `<div class="text-center form-error" style="padding: 2rem;">Search unavailable: ${escapeHtml(err?.message || 'Please try again.')}</div>`;
             }
-
-            const isPages = window.location.pathname.includes('/pages/');
-            const viewerUrl = isPages ? 'viewer.html' : 'pages/viewer.html';
-
-            resultsContainer.innerHTML = results.map(r => `
-              <a href="${viewerUrl}?resourceId=${encodeURIComponent(r.id)}&type=${encodeURIComponent(r.type || 'notes')}" class="search-result-item">
-                <div>
-                  <div style="font-weight: 600; font-size: 0.95rem;">${escapeHtml(r.title)}</div>
-                  <div style="font-size: 0.8rem; color: var(--text-muted);">${escapeHtml(r.subjects?.name || 'Study Resource')} • ${escapeHtml((r.type || '').toUpperCase().replace('_', ' '))}</div>
-                </div>
-                <span class="badge badge-primary">${escapeHtml(r.type)}</span>
-              </a>
-            `).join('');
           }
         }, 250);
       });

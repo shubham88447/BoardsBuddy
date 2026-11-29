@@ -122,7 +122,7 @@
         <div class="form-group">
           <label for="signup-board" class="form-label">Board & Class</label>
           <select id="signup-board" class="form-select">
-            <option value="Maharashtra State Board|Class 10 (SSC)" selected>Maharashtra State Board • Class 10 (SSC)</option>
+            <option value="">Loading boards &amp; classes...</option>
           </select>
         </div>
 
@@ -400,10 +400,26 @@
         });
       });
 
-      // Login Submission
+      // Login Submission with brute-force client cooldown after 5 consecutive failures
+      const LOGIN_THROTTLE_KEY = 'bb_login_throttle';
+      function getLoginThrottleState() {
+        try { return JSON.parse(sessionStorage.getItem(LOGIN_THROTTLE_KEY) || '{}'); } catch { return {}; }
+      }
+      function setLoginThrottleState(state) {
+        try { sessionStorage.setItem(LOGIN_THROTTLE_KEY, JSON.stringify(state)); } catch (_) {}
+      }
+
       loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         loginError.classList.add('hidden');
+        const throttle = getLoginThrottleState();
+        if (throttle.lockedUntil && Date.now() < throttle.lockedUntil) {
+          const waitSec = Math.ceil((throttle.lockedUntil - Date.now()) / 1000);
+          loginError.textContent = `Too many failed sign-in attempts. Please wait ${waitSec}s before trying again.`;
+          loginError.classList.remove('hidden');
+          return;
+        }
+
         const email = document.getElementById('login-email').value;
         const password = document.getElementById('login-password').value;
         const btn = document.getElementById('login-submit-btn');
@@ -413,6 +429,7 @@
 
         try {
           const res = await AuthService.signIn(email, password);
+          setLoginThrottleState({ failures: 0, lockedUntil: 0 });
           if (res?.user) {
             await AuthService.syncUserProfile(res.user);
           }
@@ -423,7 +440,12 @@
             window.location.href = targetUrl;
           }, 400);
         } catch (err) {
-          loginError.textContent = err.message || 'Login failed. Please verify credentials.';
+          const nextFailures = (throttle.failures || 0) + 1;
+          const lockedUntil = nextFailures >= 5 ? Date.now() + 30000 : 0;
+          setLoginThrottleState({ failures: nextFailures, lockedUntil });
+          loginError.textContent = lockedUntil
+            ? 'Too many failed attempts. Please wait 30 seconds before trying again.'
+            : (err.message || 'Login failed. Please verify credentials.');
           loginError.classList.remove('hidden');
           btn.disabled = false;
           btn.querySelector('span').textContent = 'Sign In';
@@ -493,6 +515,18 @@
         e.preventDefault();
         const resetEmail = document.getElementById('reset-email').value;
         const feedback = document.getElementById('reset-feedback');
+        const RESET_COOLDOWN_KEY = 'bb_reset_last_sent';
+        try {
+          const lastSent = parseInt(sessionStorage.getItem(RESET_COOLDOWN_KEY) || '0', 10);
+          if (lastSent && Date.now() - lastSent < 45000) {
+            const waitSec = Math.ceil((45000 - (Date.now() - lastSent)) / 1000);
+            feedback.className = 'text-muted';
+            feedback.style.color = 'var(--warning-600)';
+            feedback.textContent = `Reset link already requested. Please wait ${waitSec}s before retrying.`;
+            feedback.classList.remove('hidden');
+            return;
+          }
+        } catch (_) {}
 
         feedback.className = 'text-muted';
         feedback.textContent = 'Sending reset link...';
@@ -500,6 +534,7 @@
 
         try {
           await AuthService.resetPassword(resetEmail);
+          try { sessionStorage.setItem(RESET_COOLDOWN_KEY, String(Date.now())); } catch (_) {}
           feedback.style.color = 'var(--success-600)';
           feedback.textContent = 'A reset link has been dispatched to your email address.';
           setTimeout(() => resetDialog.close(), 2500);

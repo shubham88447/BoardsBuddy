@@ -156,6 +156,11 @@
             </select>
           </div>
 
+          <div class="form-group" style="position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden;" aria-hidden="true">
+            <label for="contact-company-website">Leave this field blank</label>
+            <input type="text" id="contact-company-website" name="website" tabindex="-1" autocomplete="off">
+          </div>
+
           <div class="form-group">
             <label for="contact-board-class" class="form-label">Education Board / Class / Subject (Optional)</label>
             <input type="text" id="contact-board-class" class="form-control" placeholder="e.g., CBSE Physics, ICSE Mathematics, State Board Grade 12" maxlength="160">
@@ -276,6 +281,7 @@
         const topic = document.getElementById('contact-subject-topic').value;
         const boardClassContext = boardInput ? boardInput.value.trim() : '';
         const message = document.getElementById('contact-message').value.trim();
+        const honeypot = document.getElementById('contact-company-website')?.value || '';
 
         if (!name || !email || !message) {
           showFeedback(false, 'Please enter your name, a valid email address, and your message.');
@@ -296,7 +302,8 @@
             email,
             topic,
             boardClassContext,
-            message
+            message,
+            website: honeypot
           });
 
           const safeName = UI.escapeHtml(name);

@@ -532,6 +532,76 @@ test('Security Headers (SEC-06): vercel.json includes CSP, HSTS, Permissions-Pol
   assert.ok(finalSql.includes('pg_policies') && finalSql.includes('quiz_bookmarks'), 'Comprehensive migration 20261129050000 missing dynamic policy cleanup or quiz_bookmarks');
 });
 
+// -------------------------------------------------------------
+// Test Suite 8: Priority 3 & 4 (Rate Limits, Query Hardening, Performance, Cleanup)
+// -------------------------------------------------------------
+test('Rate Limits & Performance (P3/P4): Contact honeypot, cooldown, login throttling, cache headers & DB migration exist', () => {
+  const contactHtml = fs.readFileSync(path.join(__dirname, 'pages/contact-us.html'), 'utf8');
+  const authHtml = fs.readFileSync(path.join(__dirname, 'pages/auth.html'), 'utf8');
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'vercel.json'), 'utf8'));
+  const rateSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261130000000_rate_limits_and_performance.sql'), 'utf8');
+  const dbJs = fs.readFileSync(path.join(__dirname, 'js/services/db.js'), 'utf8');
+  const uiJs = fs.readFileSync(path.join(__dirname, 'js/utils/ui.js'), 'utf8');
+
+  assert.ok(contactHtml.includes('contact-company-website'), 'Missing contact form spam honeypot input');
+  assert.ok(authHtml.includes('LOGIN_THROTTLE_KEY') && authHtml.includes('RESET_COOLDOWN_KEY'), 'Missing login/reset client throttle in auth.html');
+  assert.ok(!authHtml.includes('value="Maharashtra State Board|Class 10 (SSC)"'), 'Hardcoded SSC signup fallback option should be removed');
+  assert.ok(vercelCfg.headers.some(h => h.source === '/css/(.*)') && vercelCfg.headers.some(h => h.source === '/js/(.*)'), 'Missing static asset Cache-Control headers in vercel.json');
+  assert.ok(rateSql.includes('enforce_contact_message_rate_limit') && rateSql.includes('enforce_quiz_attempt_rate_limit'), 'Missing SQL rate-limit triggers');
+  assert.ok(rateSql.includes('idx_resources_board_class_type_pub'), 'Missing composite resources index in SQL');
+  assert.ok(dbJs.includes('function sanitizeSearchTerm') && dbJs.includes("select('id', { count: 'exact', head: true })"), 'Missing search sanitizer or lightweight head stats in db.js');
+  assert.ok(uiJs.includes('latestSearchReqId'), 'Missing stale search response guard in ui.js');
+
+  ['pages/textbooks.html', 'pages/notes.html', 'pages/short-notes.html', 'pages/pyqs.html', 'pages/chapterwise-pyqs.html', 'pages/pyq-solutions.html', 'pages/viewer.html'].forEach(rel => {
+    const html = fs.readFileSync(path.join(__dirname, rel), 'utf8');
+    assert.ok(!html.includes('>Class 10 (SSC)<') && !html.includes('>Class 10<') && !html.includes('>SSC Syllabus<'), `Found hardcoded Class 10/SSC breadcrumb/badge in ${rel}`);
+  });
+});
+
+testAsync('Abuse Guard & Search Sanitizer (P3): DbService rejects honeypot, cooldown bursts & strips PostgREST operators', async () => {
+  const dbJs = fs.readFileSync(path.join(__dirname, 'js/services/db.js'), 'utf8');
+  const configJs = fs.readFileSync(path.join(__dirname, 'js/config.js'), 'utf8');
+  const store = {};
+  let capturedOrFilter = null;
+  const sandbox = {
+    window: {
+      location: { hostname: 'localhost', protocol: 'http:', origin: 'http://localhost:3000' },
+      BoardsBuddyClient: {
+        isLive: () => true,
+        isDemoAllowed: () => false,
+        getConfig: () => sandbox.window.BOARDSBUDDY_CONFIG,
+        client: {
+          from: () => ({
+            select: () => ({
+              eq: () => ({
+                or: (expr) => { capturedOrFilter = expr; return { limit: async () => ({ data: [], error: null }) }; }
+              })
+            })
+          })
+        }
+      }
+    },
+    localStorage: {
+      getItem: (k) => store[k] || null,
+      setItem: (k, v) => { store[k] = String(v); }
+    },
+    console: { log: () => {}, warn: () => {}, error: () => {} },
+    URL
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(configJs, sandbox);
+  vm.runInContext(dbJs, sandbox);
+  const DbService = sandbox.window.DbService;
+
+  await assert.rejects(
+    () => DbService.submitContactMessage({ name: 'Bot', email: 'bot@example.com', topic: 'Feedback', message: 'Spam message', website: 'http://spam.example' }),
+    /spam protection/i
+  );
+
+  await DbService.searchResources('algebra),title.ilike.%hack%,(');
+  assert.ok(capturedOrFilter && !capturedOrFilter.includes(',title.ilike.%hack%'), 'PostgREST metacharacters must be stripped from .or() filter');
+});
+
 test('SRI & Version Pinning (SEC-09): All HTML CDN scripts use pinned versions with SHA-384 integrity and crossorigin=anonymous', () => {
   const htmlFiles = [
     'index.html',

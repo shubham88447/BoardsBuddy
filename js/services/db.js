@@ -264,16 +264,30 @@ const DbService = (function () {
     return item;
   }
 
+  /**
+   * Sanitizes user search text before interpolating into PostgREST .or() filters
+   * so metacharacters like commas, parentheses, wildcards, or quotes cannot alter query logic.
+   */
+  function sanitizeSearchTerm(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    return raw
+      .replace(/[(),.*%\\"'`;]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+  }
+
   async function searchResources(searchTerm, subjectId = null, boardId = null, classId = null) {
-    if (!searchTerm || !searchTerm.trim()) return [];
-    const term = searchTerm.toLowerCase().trim();
+    const cleanTerm = sanitizeSearchTerm(searchTerm);
+    if (!cleanTerm) return [];
+    const term = cleanTerm.toLowerCase();
 
     if (bridge.isLive()) {
       let query = bridge.client
         .from('resources')
-        .select('*, chapters(title, chapter_number), subjects(name)')
+        .select('id, type, title, description, subjects(name), chapters(title, chapter_number)')
         .eq('is_published', true)
-        .or(`title.ilike.%${term}%,description.ilike.%${term}%,content_text.ilike.%${term}%`);
+        .or(`title.ilike.%${cleanTerm}%,description.ilike.%${cleanTerm}%`);
 
       if (subjectId) query = query.eq('subject_id', subjectId);
       if (boardId) query = query.eq('board_id', boardId);
@@ -641,7 +655,23 @@ const DbService = (function () {
    * Submit a contact/support inquiry to the configured backend.
    * Rejects on validation failure or backend error (never fakes success).
    */
-  async function submitContactMessage({ name, email, topic, boardClassContext = null, message }) {
+  async function submitContactMessage({ name, email, topic, boardClassContext = null, message, website = '' }) {
+    if (website && String(website).trim()) {
+      throw new Error('Submission rejected by spam protection.');
+    }
+
+    const cooldownKey = 'boardsbuddy_contact_last_submit';
+    const COOLDOWN_MS = 60 * 1000;
+    try {
+      const lastTs = parseInt(localStorage.getItem(cooldownKey) || '0', 10);
+      if (lastTs && Date.now() - lastTs < COOLDOWN_MS) {
+        const waitSec = Math.max(1, Math.ceil((COOLDOWN_MS - (Date.now() - lastTs)) / 1000));
+        throw new Error(`Please wait ${waitSec} seconds before sending another message.`);
+      }
+    } catch (cdErr) {
+      if (cdErr?.message?.includes('Please wait')) throw cdErr;
+    }
+
     const cleanName = (name || '').trim();
     const cleanEmail = (email || '').trim();
     const cleanTopic = (topic || '').trim();
@@ -676,7 +706,13 @@ const DbService = (function () {
       const { error } = await bridge.client
         .from('contact_messages')
         .insert(payload);
-      if (error) throw error;
+      if (error) {
+        if (/rate limit|too many/i.test(error.message || '')) {
+          throw new Error('Too many messages sent recently. Please wait a few minutes and try again.');
+        }
+        throw error;
+      }
+      try { localStorage.setItem(cooldownKey, String(Date.now())); } catch (_) {}
       return { submitted: true, mode: 'supabase' };
     } else {
       const storageKey = config.STORAGE_KEYS?.MOCK_DB_CONTACT_MESSAGES || 'boardsbuddy_mock_contact_messages_v1';
@@ -688,6 +724,7 @@ const DbService = (function () {
       };
       existing.unshift(entry);
       setLocalCollection(storageKey, existing);
+      try { localStorage.setItem(cooldownKey, String(Date.now())); } catch (_) {}
       return { submitted: true, mode: 'local', id: entry.id };
     }
   }
@@ -703,9 +740,9 @@ const DbService = (function () {
         .order('created_at', { ascending: false });
 
       if (status) query = query.eq('status', status);
-      if (search && search.trim()) {
-        const term = search.trim();
-        query = query.or(`name.ilike.%${term}%,email.ilike.%${term}%,topic.ilike.%${term}%,message.ilike.%${term}%`);
+      const cleanTerm = sanitizeSearchTerm(search);
+      if (cleanTerm) {
+        query = query.or(`name.ilike.%${cleanTerm}%,email.ilike.%${cleanTerm}%,topic.ilike.%${cleanTerm}%,message.ilike.%${cleanTerm}%`);
       }
 
       const { data, error } = await query;
@@ -1352,9 +1389,9 @@ const DbService = (function () {
       if (chapterId) query = query.eq('chapter_id', chapterId);
       if (difficulty) query = query.eq('difficulty', difficulty);
       if (status) query = query.eq('status', status);
-      if (search && search.trim()) {
-        const term = search.trim();
-        query = query.or(`question_text.ilike.%${term}%,explanation.ilike.%${term}%`);
+      const cleanTerm = sanitizeSearchTerm(search);
+      if (cleanTerm) {
+        query = query.or(`question_text.ilike.%${cleanTerm}%,explanation.ilike.%${cleanTerm}%`);
       }
 
       const { data, error } = await query;
@@ -1853,33 +1890,43 @@ const DbService = (function () {
 
   async function getAdminOverviewStats() {
     if (bridge.isLive()) {
-      const [boardsRes, classesRes, subjectsRes, chaptersRes, resourcesRes, quizRes, msgRes] = await Promise.all([
+      const [
+        boardsRes,
+        classesRes,
+        subjectsRes,
+        chaptersRes,
+        totalResourcesRes,
+        publishedResourcesRes,
+        totalQuizRes,
+        publishedQuizRes,
+        msgRes
+      ] = await Promise.all([
         bridge.client.from('boards').select('id', { count: 'exact', head: true }),
         bridge.client.from('classes').select('id', { count: 'exact', head: true }),
         bridge.client.from('subjects').select('id', { count: 'exact', head: true }),
         bridge.client.from('chapters').select('id', { count: 'exact', head: true }),
-        bridge.client.from('resources').select('id, is_published, type'),
-        bridge.client.from('quiz_questions').select('id, status'),
+        bridge.client.from('resources').select('id', { count: 'exact', head: true }),
+        bridge.client.from('resources').select('id', { count: 'exact', head: true }).eq('is_published', true),
+        bridge.client.from('quiz_questions').select('id', { count: 'exact', head: true }),
+        bridge.client.from('quiz_questions').select('id', { count: 'exact', head: true }).eq('status', 'published'),
         bridge.client.from('contact_messages').select('id', { count: 'exact', head: true }).eq('status', 'new')
       ]);
 
-      const resources = resourcesRes.data || [];
-      const published = resources.filter(r => r.is_published).length;
-      const drafts = resources.length - published;
-
-      const quizQuestions = quizRes.error ? [] : (quizRes.data || []);
-      const publishedQuiz = quizQuestions.filter(q => q.status === 'published').length;
+      const totalResources = totalResourcesRes.count || 0;
+      const publishedResources = publishedResourcesRes.count || 0;
+      const totalQuizQuestions = totalQuizRes.error ? 0 : (totalQuizRes.count || 0);
+      const publishedQuizQuestions = publishedQuizRes.error ? 0 : (publishedQuizRes.count || 0);
 
       return {
         totalBoards: boardsRes.count || 0,
         totalClasses: classesRes.count || 0,
         totalSubjects: subjectsRes.count || 0,
         totalChapters: chaptersRes.count || 0,
-        totalResources: resources.length,
-        publishedResources: published,
-        draftResources: drafts,
-        totalQuizQuestions: quizQuestions.length,
-        publishedQuizQuestions: publishedQuiz,
+        totalResources,
+        publishedResources,
+        draftResources: Math.max(0, totalResources - publishedResources),
+        totalQuizQuestions,
+        publishedQuizQuestions,
         newMessagesCount: msgRes.error ? 0 : (msgRes.count || 0)
       };
     } else {
