@@ -51,9 +51,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
       boardSelect.disabled = false;
 
-      const preselectedBoard =
-        activeBoards.find(b => b.id === savedBoardId) ||
-        activeBoards.find(b => b.name === savedBoardName);
+      const isConfirmed = localStorage.getItem(keys.CURRICULUM_CONFIRMED || 'boardsbuddy_curriculum_confirmed') === '1';
+      const preselectedBoard = isConfirmed
+        ? (activeBoards.find(b => b.id === savedBoardId) || activeBoards.find(b => b.name === savedBoardName))
+        : null;
 
       if (preselectedBoard) {
         boardSelect.value = preselectedBoard.id;
@@ -162,6 +163,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     localStorage.setItem(keys.SELECTED_CLASS_ID, classId);
     localStorage.setItem(keys.SELECTED_BOARD, selectedBoardName);
     localStorage.setItem(keys.SELECTED_CLASS, selectedClassName);
+    localStorage.setItem(keys.CURRICULUM_CONFIRMED || 'boardsbuddy_curriculum_confirmed', '1');
 
     try {
       const user = window.AuthService ? await AuthService.getCurrentUser() : null;

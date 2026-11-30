@@ -440,6 +440,8 @@ const DbService = (function () {
 
   async function getActiveSelectionContext() {
     const keys = config.STORAGE_KEYS || {};
+    const confirmedKey = keys.CURRICULUM_CONFIRMED || 'boardsbuddy_curriculum_confirmed';
+    const hasConfirmed = localStorage.getItem(confirmedKey) === '1';
     const savedBoardId = localStorage.getItem(keys.SELECTED_BOARD_ID);
     const savedClassId = localStorage.getItem(keys.SELECTED_CLASS_ID);
     const savedBoardName = localStorage.getItem(keys.SELECTED_BOARD);
@@ -469,12 +471,15 @@ const DbService = (function () {
       activeClasses[0] ||
       null;
 
-    // Persist resolved IDs so header pill & downstream pages stay aligned
-    localStorage.setItem(keys.SELECTED_BOARD_ID, matchedBoard.id);
-    localStorage.setItem(keys.SELECTED_BOARD, matchedBoard.name);
-    if (matchedClass) {
-      localStorage.setItem(keys.SELECTED_CLASS_ID, matchedClass.id);
-      localStorage.setItem(keys.SELECTED_CLASS, matchedClass.name);
+    // Only persist resolved IDs when user has explicitly chosen a curriculum;
+    // avoid silently writing default board/class into localStorage for the header pill.
+    if (hasConfirmed) {
+      localStorage.setItem(keys.SELECTED_BOARD_ID, matchedBoard.id);
+      localStorage.setItem(keys.SELECTED_BOARD, matchedBoard.name);
+      if (matchedClass) {
+        localStorage.setItem(keys.SELECTED_CLASS_ID, matchedClass.id);
+        localStorage.setItem(keys.SELECTED_CLASS, matchedClass.name);
+      }
     }
 
     return {

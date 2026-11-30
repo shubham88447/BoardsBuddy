@@ -275,6 +275,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (selBoard && selClass) {
         localStorage.setItem(BOARDSBUDDY_CONFIG.STORAGE_KEYS.SELECTED_BOARD, selBoard);
         localStorage.setItem(BOARDSBUDDY_CONFIG.STORAGE_KEYS.SELECTED_CLASS, selClass);
+        localStorage.setItem(BOARDSBUDDY_CONFIG.STORAGE_KEYS.CURRICULUM_CONFIRMED || 'boardsbuddy_curriculum_confirmed', '1');
         if (selBoardId) localStorage.setItem(BOARDSBUDDY_CONFIG.STORAGE_KEYS.SELECTED_BOARD_ID, selBoardId);
         if (selClassId) localStorage.setItem(BOARDSBUDDY_CONFIG.STORAGE_KEYS.SELECTED_CLASS_ID, selClassId);
       }

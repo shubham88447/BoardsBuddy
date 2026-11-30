@@ -39,6 +39,7 @@ const CONFIG = {
     SELECTED_BOARD_ID: 'boardsbuddy_selected_board_id',
     SELECTED_CLASS_ID: 'boardsbuddy_selected_class_id',
     SELECTED_SUBJECT: 'boardsbuddy_selected_subject',
+    CURRICULUM_CONFIRMED: 'boardsbuddy_curriculum_confirmed',
     USER_SESSION: 'boardsbuddy_user_session',
     MOCK_DB_BOARDS: 'boardsbuddy_mock_boards_v1',
     MOCK_DB_CLASSES: 'boardsbuddy_mock_classes_v1',

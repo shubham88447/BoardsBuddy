@@ -414,9 +414,11 @@ const UI = (function () {
     const authUrl = isPagesDir ? 'auth.html' : 'pages/auth.html';
     const profileUrl = isPagesDir ? 'profile.html' : 'pages/profile.html';
 
-    const selectedBoard = localStorage.getItem(config.STORAGE_KEYS.SELECTED_BOARD);
-    const selectedClass = localStorage.getItem(config.STORAGE_KEYS.SELECTED_CLASS);
-    const pillLabel = (selectedBoard && selectedClass)
+    const confirmedKey = config.STORAGE_KEYS?.CURRICULUM_CONFIRMED || 'boardsbuddy_curriculum_confirmed';
+    const hasConfirmedCurriculum = localStorage.getItem(confirmedKey) === '1';
+    const selectedBoard = localStorage.getItem(config.STORAGE_KEYS?.SELECTED_BOARD);
+    const selectedClass = localStorage.getItem(config.STORAGE_KEYS?.SELECTED_CLASS);
+    const pillLabel = (hasConfirmedCurriculum && selectedBoard && selectedClass)
       ? `${selectedBoard} • ${selectedClass}`
       : 'Select Board & Class';
 
