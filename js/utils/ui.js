@@ -414,19 +414,22 @@ const UI = (function () {
     const authUrl = isPagesDir ? 'auth.html' : 'pages/auth.html';
     const profileUrl = isPagesDir ? 'profile.html' : 'pages/profile.html';
 
-    const selectedBoard = localStorage.getItem(config.STORAGE_KEYS.SELECTED_BOARD) || config.DEFAULTS.BOARD_NAME;
-    const selectedClass = localStorage.getItem(config.STORAGE_KEYS.SELECTED_CLASS) || config.DEFAULTS.CLASS_NAME;
+    const selectedBoard = localStorage.getItem(config.STORAGE_KEYS.SELECTED_BOARD);
+    const selectedClass = localStorage.getItem(config.STORAGE_KEYS.SELECTED_CLASS);
+    const pillLabel = (selectedBoard && selectedClass)
+      ? `${selectedBoard} • ${selectedClass}`
+      : 'Select Board & Class';
 
     // Update board/class pill if exists
     const pill = document.querySelector('.board-class-pill');
     if (pill) {
       pill.innerHTML = `
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
-        <span>${escapeHtml(selectedBoard)} • ${escapeHtml(selectedClass)}</span>
+        <span id="header-board-class-text">${escapeHtml(pillLabel)}</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 12px; height: 12px;"><path d="M6 9l6 6 6-6"/></svg>
       `;
       pill.setAttribute('href', selectUrl);
-      pill.setAttribute('title', 'Change Board or Class');
+      pill.setAttribute('title', 'Select Board or Class');
     }
 
     // Check user auth status
