@@ -248,6 +248,159 @@ const UI = (function () {
         </div>
       </nav>
     `;
+
+    // Keep active tab centered smoothly in horizontal scroll container on mobile
+    const activeTabEl = navPlaceholder.querySelector('.study-tab-link.active');
+    if (activeTabEl && typeof activeTabEl.scrollIntoView === 'function') {
+      try {
+        activeTabEl.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
+      } catch (_) {}
+    }
+
+    renderMobileBottomNav(activeTabKey, tabs);
+  }
+
+  /* ==========================================================================
+     3b. Mobile Sticky Bottom Navigation Bar (<= 768px)
+     ========================================================================== */
+  function renderMobileBottomNav(activeTabKey, tabs) {
+    if (typeof document === 'undefined' || !document.body) return;
+    const isPagesDir = window.location.pathname.includes('/pages/');
+    const prefix = isPagesDir ? '' : 'pages/';
+    const quickKeys = ['textbooks', 'notes', 'pyqs', 'quiz', 'bookmarks'];
+    const sourceTabs = Array.isArray(tabs) ? tabs : [];
+    const items = quickKeys
+      .map(key => sourceTabs.find(t => t.key === key))
+      .filter(Boolean);
+    if (items.length === 0) return;
+
+    let bottomNav = document.getElementById('bb-mobile-bottom-nav');
+    if (!bottomNav) {
+      bottomNav = document.createElement('nav');
+      bottomNav.id = 'bb-mobile-bottom-nav';
+      bottomNav.className = 'bb-bottom-nav';
+      bottomNav.setAttribute('aria-label', 'Quick study navigation');
+      document.body.appendChild(bottomNav);
+      document.body.classList.add('has-bottom-nav');
+    }
+
+    bottomNav.innerHTML = items.map(tab => `
+      <a href="${tab.url || (prefix + tab.key + '.html')}" class="bb-bottom-nav-link ${tab.key === activeTabKey ? 'active' : ''}" ${tab.key === activeTabKey ? 'aria-current="page"' : ''}>
+        ${tab.icon}
+        <span>${tab.key === 'textbooks' ? 'Books' : tab.label}</span>
+      </a>
+    `).join('');
+  }
+
+  /* ==========================================================================
+     3c. Skeleton Loader & Top-Layer Dialog Helpers
+     ========================================================================== */
+  function renderSkeletonCards(container, count = 6) {
+    if (!container) return;
+    const items = [];
+    for (let i = 0; i < count; i++) {
+      items.push(`
+        <div class="skeleton-card" aria-hidden="true">
+          <div class="skeleton-row">
+            <span class="skeleton-pill skeleton-shimmer"></span>
+            <span class="skeleton-pill skeleton-pill-sm skeleton-shimmer"></span>
+          </div>
+          <div class="skeleton-title skeleton-shimmer"></div>
+          <div class="skeleton-line skeleton-shimmer"></div>
+          <div class="skeleton-line skeleton-line-short skeleton-shimmer"></div>
+          <div class="skeleton-footer">
+            <span class="skeleton-pill skeleton-shimmer"></span>
+            <span class="skeleton-pill skeleton-pill-sm skeleton-shimmer"></span>
+          </div>
+        </div>
+      `);
+    }
+    const gridHtml = items.join('');
+    const isGrid = container.classList && container.classList.contains('chapters-grid');
+    container.innerHTML = isGrid ? gridHtml : `<div class="chapters-grid" style="text-align: left;">${gridHtml}</div>`;
+  }
+
+  let supportsDisplayTransition;
+  function canTransitionDisplay() {
+    if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+    if (typeof window === 'undefined' || !window.CSS || typeof window.CSS.supports !== 'function' ||
+        !window.CSS.supports('transition-behavior', 'allow-discrete') || !document.body) {
+      return false;
+    }
+    const probe = document.createElement('div');
+    probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+    document.body.appendChild(probe);
+    getComputedStyle(probe).display;
+    probe.style.display = 'none';
+    supportsDisplayTransition = getComputedStyle(probe).display === 'block';
+    probe.remove();
+    return supportsDisplayTransition;
+  }
+
+  function supportsTopLayerExit() {
+    return typeof window !== 'undefined' && window.CSS && typeof window.CSS.supports === 'function' &&
+      window.CSS.supports('overlay', 'auto') && canTransitionDisplay();
+  }
+
+  async function closeTopLayer(element) {
+    if (!element || typeof element.close !== 'function') return;
+    if (!element.open) return;
+    if (!supportsTopLayerExit()) {
+      element.setAttribute('data-closing', '');
+      const animations = typeof element.getAnimations === 'function'
+        ? element.getAnimations({ subtree: true })
+        : [];
+      if (animations.length > 0) {
+        await Promise.race([
+          Promise.allSettled(animations.map(a => a.finished)),
+          new Promise(r => setTimeout(r, 400))
+        ]);
+      }
+      if (!element.hasAttribute('data-closing')) return;
+      element.removeAttribute('data-closing');
+    }
+    element.close();
+  }
+
+  function initLinkPrefetch() {
+    if (typeof document === 'undefined' || !document.head) return;
+    if (typeof navigator !== 'undefined' && navigator.connection && navigator.connection.saveData) return;
+
+    const prefetched = new Set();
+    const allowPrefetch = [
+      'textbooks', 'notes', 'short-notes', 'pyqs', 'chapterwise-pyqs',
+      'pyq-solutions', 'quiz', 'bookmarks', 'select', 'profile', 'auth'
+    ];
+
+    function maybePrefetch(target) {
+      const link = target && target.closest ? target.closest('a[href]') : null;
+      if (!link) return;
+      const href = link.getAttribute('href');
+      if (!href || href.startsWith('#') || href.startsWith('mailto:')) return;
+      try {
+        const parsed = new URL(href, window.location.href);
+        if (parsed.origin !== window.location.origin) return;
+        if (parsed.pathname === window.location.pathname && parsed.search === window.location.search) return;
+        const isNavTarget = allowPrefetch.some(slug =>
+          parsed.pathname.endsWith('/' + slug) || parsed.pathname.endsWith('/' + slug + '.html') ||
+          parsed.pathname === '/'
+        );
+        if (!isNavTarget) return;
+        const key = parsed.pathname + parsed.search;
+        if (prefetched.has(key)) return;
+        prefetched.add(key);
+
+        const hint = document.createElement('link');
+        hint.rel = 'prefetch';
+        hint.as = 'document';
+        hint.href = parsed.href;
+        document.head.appendChild(hint);
+      } catch (_) {}
+    }
+
+    document.addEventListener('pointerenter', (e) => maybePrefetch(e.target), { capture: true, passive: true });
+    document.addEventListener('focusin', (e) => maybePrefetch(e.target), { passive: true });
+    document.addEventListener('touchstart', (e) => maybePrefetch(e.target), { passive: true });
   }
 
   /* ==========================================================================
@@ -338,9 +491,13 @@ const UI = (function () {
       `;
       document.body.appendChild(dialog);
 
-      // Close on backdrop click
+      // Close on backdrop click & Esc with smooth top-layer exit fallback
       dialog.addEventListener('click', (e) => {
-        if (e.target === dialog) dialog.close();
+        if (e.target === dialog) closeTopLayer(dialog);
+      });
+      dialog.addEventListener('cancel', (e) => {
+        e.preventDefault();
+        closeTopLayer(dialog);
       });
 
       const input = dialog.querySelector('#global-search-input');
@@ -519,6 +676,7 @@ const UI = (function () {
     updateHeaderContext();
     initGlobalSearch();
     initProtectedNavigation();
+    initLinkPrefetch();
 
     document.querySelectorAll('.theme-toggle-btn').forEach(btn => {
       btn.addEventListener('click', toggleTheme);
@@ -533,6 +691,9 @@ const UI = (function () {
     toggleTheme,
     showToast,
     renderStudyNav,
+    renderMobileBottomNav,
+    renderSkeletonCards,
+    closeTopLayer,
     updateHeaderContext,
     initGlobalSearch,
     openSearchModal,

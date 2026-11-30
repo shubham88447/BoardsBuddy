@@ -61,6 +61,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       dropdown.value = subjectId;
       promptBox.classList.add('hidden');
       container.classList.add('hidden');
+      UI.renderSkeletonCards(loading, 6);
       loading.classList.remove('hidden');
 
       const url = new URL(window.location);

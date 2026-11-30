@@ -9,6 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <script src="../js/theme-init.js" blocking="render"></script>
+
   
   <link rel="stylesheet" href="../css/variables.css">
   <link rel="stylesheet" href="../css/base.css">
@@ -16,7 +18,7 @@
   <link rel="stylesheet" href="../css/components.css">
   <link rel="stylesheet" href="../css/admin.css">
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
 </head>
 <body style="min-height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; background: var(--bg-body); padding: 1.5rem;">
 
@@ -64,12 +66,12 @@
     <strong>Setup Note for Owner:</strong> To assign the admin role to your Supabase account, execute the SQL snippet in <code>supabase/schema.sql</code> or run <code>insert into public.user_roles (user_id, role) values ('YOUR_USER_ID', 'admin');</code> in the Supabase SQL editor.
   </div>
 
-  <script src="../js/config.js"></script>
-  <script src="../js/data/mock-seed.js"></script>
-  <script src="../js/supabase-client.js"></script>
-  <script src="../js/services/auth.js"></script>
-  <script src="../js/services/db.js"></script>
-  <script src="../js/utils/ui.js"></script>
-  <script src="../js/pages/admin-login.js"></script>
+  <script defer src="../js/config.js"></script>
+  <script defer src="../js/data/mock-seed.js"></script>
+  <script defer src="../js/supabase-client.js"></script>
+  <script defer src="../js/services/auth.js"></script>
+  <script defer src="../js/services/db.js"></script>
+  <script defer src="../js/utils/ui.js"></script>
+  <script defer src="../js/pages/admin-login.js"></script>
 </body>
 </html>

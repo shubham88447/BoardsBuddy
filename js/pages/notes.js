@@ -63,6 +63,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       dropdown.value = subjectId;
       promptBox.classList.add('hidden');
       chaptersContainer.classList.add('hidden');
+      UI.renderSkeletonCards(loading, 6);
       loading.classList.remove('hidden');
 
       // Update URL query parameter dynamically without page refresh

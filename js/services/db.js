@@ -60,19 +60,111 @@ const DbService = (function () {
   }
 
   /* ==========================================================================
+     0. Fast Public Catalog SWR Cache (Boards, Classes, Subjects, Chapters, Public Textbooks)
+     - Serves cached catalog data instantaneously across page switches (<1ms)
+     - Quietly revalidates in background after 15s (expires completely at 2m)
+     - Never caches drafts, signed URLs, or private user records
+     ========================================================================== */
+  const CATALOG_PREFIX = 'bb_cat_v1:';
+  const CATALOG_TTL_MS = 120 * 1000;
+  const CATALOG_REVALIDATE_MS = 15 * 1000;
+  const memCatalog = new Map();
+  const inFlightCatalog = new Map();
+
+  function readCatalogCache(key) {
+    const now = Date.now();
+    const memHit = memCatalog.get(key);
+    if (memHit && now - memHit.ts < CATALOG_TTL_MS) {
+      return { data: memHit.data, stale: now - memHit.ts > CATALOG_REVALIDATE_MS };
+    }
+    if (typeof sessionStorage === 'undefined') return null;
+    try {
+      const raw = sessionStorage.getItem(CATALOG_PREFIX + key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.ts !== 'number' || now - parsed.ts >= CATALOG_TTL_MS) {
+        sessionStorage.removeItem(CATALOG_PREFIX + key);
+        return null;
+      }
+      memCatalog.set(key, parsed);
+      return { data: parsed.data, stale: now - parsed.ts > CATALOG_REVALIDATE_MS };
+    } catch {
+      return null;
+    }
+  }
+
+  function writeCatalogCache(key, data) {
+    const entry = { ts: Date.now(), data };
+    memCatalog.set(key, entry);
+    if (typeof sessionStorage === 'undefined') return;
+    try {
+      sessionStorage.setItem(CATALOG_PREFIX + key, JSON.stringify(entry));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  function clearCatalogCache() {
+    memCatalog.clear();
+    inFlightCatalog.clear();
+    if (typeof sessionStorage === 'undefined') return;
+    try {
+      const toRemove = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith(CATALOG_PREFIX)) toRemove.push(k);
+      }
+      toRemove.forEach(k => sessionStorage.removeItem(k));
+    } catch {}
+  }
+
+  async function cachedCatalogFetch(key, fetcher) {
+    const hit = readCatalogCache(key);
+    const runFetch = () => {
+      if (inFlightCatalog.has(key)) return inFlightCatalog.get(key);
+      const p = Promise.resolve()
+        .then(fetcher)
+        .then(data => {
+          writeCatalogCache(key, data);
+          return data;
+        })
+        .finally(() => inFlightCatalog.delete(key));
+      inFlightCatalog.set(key, p);
+      return p;
+    };
+
+    if (hit) {
+      if (hit.stale) runFetch().catch(() => {});
+      return hit.data;
+    }
+    return runFetch();
+  }
+
+  function withCatalogInvalidation(fn) {
+    return async function (...args) {
+      const res = await fn.apply(this, args);
+      clearCatalogCache();
+      return res;
+    };
+  }
+
+  /* ==========================================================================
      Public Read Queries (Boards, Classes, Subjects, Chapters, Resources)
      ========================================================================== */
 
   async function getBoards({ activeOnly = false } = {}) {
     if (bridge.isLive()) {
-      let query = bridge.client
-        .from('boards')
-        .select('*')
-        .order('name', { ascending: true });
-      if (activeOnly) query = query.eq('is_active', true);
-      const { data, error } = await query;
-      if (error) throw error;
-      return data || [];
+      const fetchBoards = async () => {
+        let query = bridge.client
+          .from('boards')
+          .select('*')
+          .order('name', { ascending: true });
+        if (activeOnly) query = query.eq('is_active', true);
+        const { data, error } = await query;
+        if (error) throw error;
+        return data || [];
+      };
+      return activeOnly ? cachedCatalogFetch('boards:active', fetchBoards) : fetchBoards();
     }
     const boards = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_BOARDS, mockSeed.boards || []);
     return boards
@@ -82,15 +174,20 @@ const DbService = (function () {
 
   async function getClasses(boardId = null, { activeOnly = false } = {}) {
     if (bridge.isLive()) {
-      let query = bridge.client
-        .from('classes')
-        .select('*, boards(name, code)')
-        .order('name', { ascending: true });
-      if (boardId) query = query.eq('board_id', boardId);
-      if (activeOnly) query = query.eq('is_active', true);
-      const { data, error } = await query;
-      if (error) throw error;
-      return data || [];
+      const fetchClasses = async () => {
+        let query = bridge.client
+          .from('classes')
+          .select('*, boards(name, code)')
+          .order('name', { ascending: true });
+        if (boardId) query = query.eq('board_id', boardId);
+        if (activeOnly) query = query.eq('is_active', true);
+        const { data, error } = await query;
+        if (error) throw error;
+        return data || [];
+      };
+      return activeOnly
+        ? cachedCatalogFetch(`classes:active:${boardId || 'all'}`, fetchClasses)
+        : fetchClasses();
     }
     const classes = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_CLASSES, mockSeed.classes || []);
     const boards = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_BOARDS, mockSeed.boards || []);
@@ -105,16 +202,21 @@ const DbService = (function () {
 
   async function getSubjects(boardId = null, classId = null, { activeOnly = true } = {}) {
     if (bridge.isLive()) {
-      let query = bridge.client
-        .from('subjects')
-        .select('*, boards(name, code), classes(name, code)')
-        .order('display_order', { ascending: true });
-      if (activeOnly) query = query.eq('is_active', true);
-      if (boardId) query = query.eq('board_id', boardId);
-      if (classId) query = query.eq('class_id', classId);
-      const { data, error } = await query;
-      if (error) throw error;
-      return data || [];
+      const fetchSubjects = async () => {
+        let query = bridge.client
+          .from('subjects')
+          .select('*, boards(name, code), classes(name, code)')
+          .order('display_order', { ascending: true });
+        if (activeOnly) query = query.eq('is_active', true);
+        if (boardId) query = query.eq('board_id', boardId);
+        if (classId) query = query.eq('class_id', classId);
+        const { data, error } = await query;
+        if (error) throw error;
+        return data || [];
+      };
+      return activeOnly
+        ? cachedCatalogFetch(`subjects:active:${boardId || 'all'}:${classId || 'all'}`, fetchSubjects)
+        : fetchSubjects();
     }
     const subjects = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_SUBJECTS, mockSeed.subjects || []);
     const boards = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_BOARDS, mockSeed.boards || []);
@@ -154,15 +256,20 @@ const DbService = (function () {
 
   async function getChapters(subjectId = null, { activeOnly = true } = {}) {
     if (bridge.isLive()) {
-      let query = bridge.client
-        .from('chapters')
-        .select('*')
-        .order('chapter_number', { ascending: true });
-      if (activeOnly) query = query.eq('is_active', true);
-      if (subjectId) query = query.eq('subject_id', subjectId);
-      const { data, error } = await query;
-      if (error) throw error;
-      return data || [];
+      const fetchChapters = async () => {
+        let query = bridge.client
+          .from('chapters')
+          .select('*')
+          .order('chapter_number', { ascending: true });
+        if (activeOnly) query = query.eq('is_active', true);
+        if (subjectId) query = query.eq('subject_id', subjectId);
+        const { data, error } = await query;
+        if (error) throw error;
+        return data || [];
+      };
+      return activeOnly
+        ? cachedCatalogFetch(`chapters:active:${subjectId || 'all'}`, fetchChapters)
+        : fetchChapters();
     }
     const chapters = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_CHAPTERS, mockSeed.chapters || []);
     return chapters
@@ -186,23 +293,32 @@ const DbService = (function () {
 
   async function getResources({ type, boardId, classId, subjectId, chapterId, year, onlyPublished = true, limit = null } = {}) {
     if (bridge.isLive()) {
-      let query = bridge.client
-        .from('resources')
-        .select('*, chapters(title, chapter_number), subjects(name), boards(name, code), classes(name, code)')
-        .order('created_at', { ascending: false });
+      const fetchResources = async () => {
+        let query = bridge.client
+          .from('resources')
+          .select('*, chapters(title, chapter_number), subjects(name), boards(name, code), classes(name, code)')
+          .order('created_at', { ascending: false });
 
-      if (type) query = query.eq('type', type);
-      if (boardId) query = query.eq('board_id', boardId);
-      if (classId) query = query.eq('class_id', classId);
-      if (subjectId) query = query.eq('subject_id', subjectId);
-      if (chapterId) query = query.eq('chapter_id', chapterId);
-      if (year) query = query.eq('year', year);
-      if (onlyPublished) query = query.eq('is_published', true);
-      if (limit && Number(limit) > 0) query = query.limit(Number(limit));
+        if (type) query = query.eq('type', type);
+        if (boardId) query = query.eq('board_id', boardId);
+        if (classId) query = query.eq('class_id', classId);
+        if (subjectId) query = query.eq('subject_id', subjectId);
+        if (chapterId) query = query.eq('chapter_id', chapterId);
+        if (year) query = query.eq('year', year);
+        if (onlyPublished) query = query.eq('is_published', true);
+        if (limit && Number(limit) > 0) query = query.limit(Number(limit));
 
-      const { data, error } = await query;
-      if (error) throw error;
-      return data || [];
+        const { data, error } = await query;
+        if (error) throw error;
+        return data || [];
+      };
+      if (onlyPublished && type === 'textbook') {
+        return cachedCatalogFetch(
+          `res:textbook:${boardId || 'all'}:${classId || 'all'}:${subjectId || 'all'}:${chapterId || 'all'}:${year || 'all'}:${limit || 'all'}`,
+          fetchResources
+        );
+      }
+      return fetchResources();
     }
 
     const user = window.AuthService ? await window.AuthService.getCurrentUser() : null;
@@ -1980,21 +2096,22 @@ const DbService = (function () {
     deleteContactMessage,
     getStudentProgress,
     toggleChapterProgress,
-    saveBoard,
-    toggleBoardActive,
+    clearCatalogCache,
+    saveBoard: withCatalogInvalidation(saveBoard),
+    toggleBoardActive: withCatalogInvalidation(toggleBoardActive),
     getBoardDependencyCounts,
-    deleteBoard,
-    saveClass,
-    toggleClassActive,
+    deleteBoard: withCatalogInvalidation(deleteBoard),
+    saveClass: withCatalogInvalidation(saveClass),
+    toggleClassActive: withCatalogInvalidation(toggleClassActive),
     getClassDependencyCounts,
-    deleteClass,
-    saveSubject,
-    deleteSubject,
-    saveChapter,
-    deleteChapter,
-    saveResource,
-    deleteResource,
-    togglePublishResource,
+    deleteClass: withCatalogInvalidation(deleteClass),
+    saveSubject: withCatalogInvalidation(saveSubject),
+    deleteSubject: withCatalogInvalidation(deleteSubject),
+    saveChapter: withCatalogInvalidation(saveChapter),
+    deleteChapter: withCatalogInvalidation(deleteChapter),
+    saveResource: withCatalogInvalidation(saveResource),
+    deleteResource: withCatalogInvalidation(deleteResource),
+    togglePublishResource: withCatalogInvalidation(togglePublishResource),
     getQuizQuestions,
     saveQuizQuestion,
     toggleQuizQuestionStatus,

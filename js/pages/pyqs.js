@@ -19,12 +19,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   const countBadge = document.getElementById('pyq-count-badge');
 
   try {
-    const ctx = await DbService.getActiveSelectionContext();
-    const subjects = await DbService.getSubjects(ctx.boardId, ctx.classId);
-    const currentUser = window.AuthService ? await AuthService.getCurrentUser() : null;
-    const bookmarkedIds = new Set(
-      currentUser ? (await DbService.getBookmarks(currentUser.id).catch(() => [])).map(b => b.resource_id) : []
-    );
+    if (loading) UI.renderSkeletonCards(loading, 6);
+    const [ctx, currentUser] = await Promise.all([
+      DbService.getActiveSelectionContext(),
+      window.AuthService ? AuthService.getCurrentUser() : Promise.resolve(null)
+    ]);
+    const [subjects, bookmarks] = await Promise.all([
+      DbService.getSubjects(ctx.boardId, ctx.classId),
+      currentUser ? DbService.getBookmarks(currentUser.id).catch(() => []) : Promise.resolve([])
+    ]);
+    const bookmarkedIds = new Set((bookmarks || []).map(b => b.resource_id));
 
     subjects.forEach(sub => {
       const opt = document.createElement('option');
@@ -40,6 +44,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     async function loadPapers() {
       container.classList.add('hidden');
+      UI.renderSkeletonCards(loading, 6);
       loading.classList.remove('hidden');
 
       const subjectId = subjectFilter.value || null;

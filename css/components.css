@@ -259,7 +259,11 @@
   background: var(--bg-surface);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: border-color var(--transition-fast), color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+
+.subject-pill-btn:active {
+  transform: scale(0.97);
 }
 
 .subject-pill-btn:hover {
@@ -368,11 +372,15 @@
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
-  transition: all var(--transition-fast);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast), border-color var(--transition-fast);
   text-decoration: none;
   color: inherit;
   cursor: pointer;
   position: relative;
+}
+
+.chapter-card:active {
+  transform: scale(0.985);
 }
 
 .chapter-card:hover {
@@ -460,7 +468,11 @@
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
-  transition: all var(--transition-fast);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast), border-color var(--transition-fast);
+}
+
+.pyq-paper-card:active {
+  transform: scale(0.985);
 }
 
 .pyq-paper-card:hover {
@@ -651,9 +663,13 @@
   font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
   text-decoration: none;
   margin-bottom: 0.25rem;
+}
+
+.sidebar-chapter-item:active {
+  transform: scale(0.98);
 }
 
 .sidebar-chapter-item:hover {
@@ -933,10 +949,14 @@
   justify-content: center;
   cursor: pointer;
   opacity: 0.45;
-  transition: all 0.2s ease;
+  transition: opacity 0.18s ease, background-color 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
   backdrop-filter: blur(8px);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   flex-shrink: 0;
+}
+
+.pdf-float-nav:active:not(:disabled) {
+  transform: translateY(-50%) scale(0.95);
 }
 
 .pdf-float-nav:hover:not(:disabled) {
@@ -1562,9 +1582,13 @@ body.pdf-full-view-active {
   border: 1.5px solid var(--border-default);
   background: var(--bg-surface);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
   width: 100%;
   text-align: left;
+}
+
+.quiz-chapter-card:active {
+  transform: scale(0.98);
 }
 
 .quiz-chapter-card:hover {
@@ -1606,7 +1630,11 @@ body.pdf-full-view-active {
   background: var(--bg-surface);
   color: var(--text-primary);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+
+.quiz-count-card:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .quiz-count-card:hover:not(:disabled) {
@@ -1698,7 +1726,11 @@ body.pdf-full-view-active {
   color: var(--text-primary);
   cursor: pointer;
   text-align: left;
-  transition: all var(--transition-fast);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+
+.quiz-option-btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .quiz-option-btn:hover {
@@ -2228,5 +2260,30 @@ body.pdf-full-view-active {
   }
   .contact-grid {
     gap: 1.25rem;
+  }
+}
+
+/* Smooth Card Reveal & Containment */
+.chapter-card,
+.pyq-paper-card {
+  contain: layout style;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chapters-grid > *,
+  .pyq-papers-grid > *,
+  .quiz-chapters-grid > * {
+    animation: bbCardFadeIn 190ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+}
+
+@keyframes bbCardFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }

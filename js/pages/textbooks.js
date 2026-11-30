@@ -10,16 +10,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   const subjectDropdown = document.getElementById('textbooks-subject-dropdown');
   const countBadge = document.getElementById('textbooks-count-badge');
 
+  if (loading) UI.renderSkeletonCards(loading, 6);
+
   try {
-    const ctx = await DbService.getActiveSelectionContext();
-    const [subjects, allResources] = await Promise.all([
-      DbService.getSubjects(ctx.boardId, ctx.classId),
-      DbService.getResources({ type: 'textbook', boardId: ctx.boardId, classId: ctx.classId })
+    const [ctx, currentUser] = await Promise.all([
+      DbService.getActiveSelectionContext(),
+      window.AuthService ? AuthService.getCurrentUser() : Promise.resolve(null)
     ]);
-    const currentUser = window.AuthService ? await AuthService.getCurrentUser() : null;
-    const bookmarkedIds = new Set(
-      currentUser ? (await DbService.getBookmarks(currentUser.id).catch(() => [])).map(b => b.resource_id) : []
-    );
+    const [subjects, allResources, bookmarks] = await Promise.all([
+      DbService.getSubjects(ctx.boardId, ctx.classId),
+      DbService.getResources({ type: 'textbook', boardId: ctx.boardId, classId: ctx.classId }),
+      currentUser ? DbService.getBookmarks(currentUser.id).catch(() => []) : Promise.resolve([])
+    ]);
+    const bookmarkedIds = new Set((bookmarks || []).map(b => b.resource_id));
 
     if (subjectDropdown) {
       (subjects || []).forEach(sub => {

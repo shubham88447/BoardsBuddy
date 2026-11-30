@@ -13,6 +13,7 @@
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-subtle);
   transition: background-color var(--transition-normal), border-color var(--transition-normal);
+  view-transition-name: bb-header;
   width: 100%;
   max-width: 100%;
 }
@@ -91,8 +92,12 @@
   font-weight: 600;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
   text-decoration: none;
+}
+
+.board-class-pill:active {
+  transform: scale(0.97);
 }
 
 .board-class-pill:hover {
@@ -119,7 +124,11 @@
   justify-content: center;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+}
+
+.theme-toggle-btn:active {
+  transform: scale(0.94);
 }
 
 .theme-toggle-btn:hover {
@@ -140,7 +149,11 @@
   color: var(--text-muted);
   font-size: 0.85rem;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+}
+
+.header-search-btn:active {
+  transform: scale(0.97);
 }
 
 .header-search-btn:hover {
@@ -159,14 +172,20 @@
 }
 
 /* ==========================================================================
-   Horizontal Navigation Tabs Bar (The 6 Study Resource Tabs)
+   Horizontal Navigation Tabs Bar (The Study Resource Tabs)
    ========================================================================== */
-.study-nav-bar {
+#study-nav-placeholder {
+  min-height: var(--navbar-tabs-height);
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   position: sticky;
   top: var(--header-height);
   z-index: 90;
+  view-transition-name: bb-nav;
+}
+
+.study-nav-bar {
+  background: var(--bg-surface);
   transition: background-color var(--transition-normal);
   width: 100%;
   max-width: 100%;
@@ -180,6 +199,7 @@
   align-items: center;
   justify-content: flex-start;
   overflow-x: auto;
+  scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* IE 10+ */
@@ -214,8 +234,12 @@
   color: var(--text-secondary);
   border-radius: var(--radius-md);
   text-decoration: none;
-  transition: all var(--transition-fast);
+  transition: background-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
   white-space: nowrap;
+}
+
+.study-tab-link:active {
+  transform: scale(0.97);
 }
 
 .study-tab-link svg {
@@ -553,5 +577,77 @@
   #header-user-actions .btn {
     padding: 0.3rem 0.45rem;
     font-size: 0.72rem;
+  }
+}
+
+/* ==========================================================================
+   Mobile Sticky Bottom Navigation Bar (Thumb-Friendly App Feel)
+   ========================================================================== */
+.bb-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .bb-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 95;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.25rem;
+    padding: 0.4rem 0.5rem max(0.45rem, env(safe-area-inset-bottom));
+    background: var(--bg-glass);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid var(--border-subtle);
+    box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.08);
+  }
+
+  .bb-bottom-nav-link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    padding: 0.4rem 0.2rem;
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: color var(--transition-fast), background-color var(--transition-fast), transform var(--transition-fast);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bb-bottom-nav-link svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+
+  .bb-bottom-nav-link:active {
+    transform: scale(0.94);
+  }
+
+  .bb-bottom-nav-link.active {
+    color: var(--primary-600);
+    background: var(--primary-50);
+  }
+
+  [data-theme="dark"] .bb-bottom-nav-link.active {
+    color: var(--primary-300);
+    background: rgba(99, 102, 241, 0.2);
+  }
+
+  body.has-bottom-nav .site-footer {
+    padding-bottom: 5.5rem;
+  }
+
+  body.has-bottom-nav #toast-container {
+    bottom: 4.75rem;
   }
 }

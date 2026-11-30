@@ -185,6 +185,9 @@ const AuthService = (function () {
       if (error) console.error('SignOut error:', error);
     }
     localStorage.removeItem(config.STORAGE_KEYS.USER_SESSION);
+    if (window.DbService && typeof window.DbService.clearCatalogCache === 'function') {
+      window.DbService.clearCatalogCache();
+    }
 
     const protectedPages = ['notes.html', 'short-notes.html', 'pyqs.html', 'chapterwise-pyqs.html', 'pyq-solutions.html', 'quiz.html', 'profile.html', 'bookmarks.html'];
     const isProtected = protectedPages.some(p => window.location.pathname.includes(p));
