@@ -16,8 +16,8 @@ create index if not exists idx_contact_messages_email_created
 create index if not exists idx_contact_messages_created_at
   on public.contact_messages(created_at desc);
 
--- 2. Server-Side Contact Form Rate Limiting Trigger
---    Enforces:
+-- 2. Server-Side Contact Form Rate Limiting Trigger (Atomic via Advisory Locks)
+--    Serializes concurrent bursts per sender & globally to prevent race-condition bypasses:
 --      * Max 1 message per 30 seconds from the same email (or user_id)
 --      * Max 3 messages per 10 minutes from the same email (or user_id)
 --      * Global anti-flood ceiling of 30 submissions per minute
@@ -30,10 +30,15 @@ as $$
 declare
   v_now timestamp with time zone := timezone('utc'::text, now());
   v_clean_email text := lower(trim(coalesce(new.email, '')));
+  v_sender_key text := coalesce(new.user_id::text, v_clean_email);
   v_recent_sender_count integer;
   v_latest_sender_at timestamp with time zone;
   v_recent_global_count integer;
 begin
+  -- Serialize concurrent inserts for the same sender and globally within this transaction
+  perform pg_advisory_xact_lock(hashtext('bb_contact_sender:' || v_sender_key));
+  perform pg_advisory_xact_lock(hashtext('bb_contact_global'));
+
   select count(*), max(created_at)
   into v_recent_sender_count, v_latest_sender_at
   from public.contact_messages
@@ -70,8 +75,8 @@ create trigger trg_contact_message_rate_limit
   for each row
   execute function public.enforce_contact_message_rate_limit();
 
--- 3. Server-Side Quiz Attempt Rate Limiting Trigger
---    Prevents rapid automated quiz creation spam (max 15 attempts per 10 min per user).
+-- 3. Server-Side Quiz Attempt Rate Limiting Trigger (Atomic via Advisory Lock)
+--    Prevents rapid concurrent quiz creation spam (max 15 attempts per 10 min per user).
 create or replace function public.enforce_quiz_attempt_rate_limit()
 returns trigger
 language plpgsql
@@ -82,6 +87,8 @@ declare
   v_recent_attempts integer;
 begin
   if new.user_id is not null and not public.is_admin() then
+    perform pg_advisory_xact_lock(hashtext('bb_quiz_user:' || new.user_id::text));
+
     select count(*)
     into v_recent_attempts
     from public.quiz_attempts

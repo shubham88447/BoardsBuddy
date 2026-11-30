@@ -4,6 +4,11 @@
  * Custom PDF.js viewer without native Print/Download toolbar buttons.
  */
 
+if (window.pdfjsLib) {
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   const urlParams = new URLSearchParams(window.location.search);
   let resourceId = urlParams.get('resourceId');
@@ -602,7 +607,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             <span>Administrator Action: Upload to Supabase Storage</span>
           </h4>
           <p>
-            Upload the official textbook PDF to our Supabase <code>study-materials</code> bucket. Once saved, the custom in-browser PDF.js reader will render it smoothly for all students without CORS restrictions.
+            Upload the official textbook PDF to Supabase Storage. Once saved, the custom in-browser PDF.js reader will render it smoothly for all students without CORS restrictions.
           </p>
           <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
             <input type="file" id="viewer-admin-file-input" accept="application/pdf" style="display: none;">
@@ -760,7 +765,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Header and breadcrumbs
     if (subjectBadge) {
-      subjectBadge.textContent = currentSubject?.name || 'Class 10';
+      subjectBadge.textContent = currentSubject?.name || 'Subject';
     }
 
     if (sidebarTitle) {
@@ -868,9 +873,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (yearBadge) {
         const badges = [];
-        if (currentResource.year) badges.push(`SSC ${currentResource.year}`);
+        if (currentResource.boards?.code) badges.push(currentResource.boards.code);
+        if (currentResource.year) badges.push(`Exam ${currentResource.year}`);
         if (currentResource.marks) badges.push(`${currentResource.marks} Marks`);
-        yearBadge.textContent = badges.length > 0 ? badges.join(' • ') : 'Class 10 SSC';
+        yearBadge.textContent = badges.length > 0 ? badges.join(' • ') : 'Board Syllabus';
       }
 
       const formattedText = currentResource.content_text || currentResource.description;

@@ -70,6 +70,19 @@
       <p>Browse board-aligned official e-textbooks for your selected curriculum. Read online with our built-in viewer or download for offline study.</p>
     </div>
 
+    <!-- Subject Filter Bar -->
+    <div class="subject-filter-bar">
+      <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; width: 100%; max-width: 520px;">
+        <label for="textbooks-subject-dropdown" class="font-semibold" style="font-size: 0.95rem; white-space: nowrap;">Select Subject:</label>
+        <select id="textbooks-subject-dropdown" class="form-select" style="flex: 1; min-width: 200px;">
+          <option value="">All Subjects</option>
+        </select>
+      </div>
+      <div style="font-size: 0.85rem; color: var(--text-muted);" id="textbooks-count-badge">
+        Showing textbooks
+      </div>
+    </div>
+
     <!-- Loading State Container -->
     <div id="textbooks-loading" class="text-center text-muted" style="padding: 3rem 0;">
       <div style="font-size: 1.1rem; margin-bottom: 0.5rem;">Loading textbooks from database...</div>
@@ -129,6 +142,7 @@
   <script src="../js/supabase-client.js"></script>
   <script src="../js/services/auth.js"></script>
   <script src="../js/services/db.js"></script>
+  <script src="../js/services/storage.js"></script>
   <script src="../js/utils/ui.js"></script>
   <script src="../js/pages/textbooks.js"></script>
 </body>

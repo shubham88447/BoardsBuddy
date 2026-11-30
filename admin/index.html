@@ -17,15 +17,7 @@
   <link rel="stylesheet" href="../css/admin.css">
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
-  <script>
-    window.MathJax = {
-      tex: {
-        inlineMath: [['$', '$'], ['\\(', '\\)']],
-        displayMath: [['$$', '$$'], ['\\[', '\\]']]
-      },
-      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
-    };
-  </script>
+  <script src="../js/mathjax-config.js"></script>
   <script async src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js" integrity="sha384-AHAnt9ZhGeHIrydA1Kp1L7FN+2UosbF7RQg6C+9Is/a7kDpQ1684C2iH2VWil6r4" crossorigin="anonymous"></script>
 </head>
 <body class="admin-body">
@@ -176,7 +168,7 @@
             </div>
           </div>
 
-          <div class="stat-card" style="cursor: pointer;" onclick="Admin.switchTab('messages')" title="Open Student Messages Inbox">
+          <div class="stat-card" style="cursor: pointer;" data-switch-tab="messages" title="Open Student Messages Inbox">
             <div class="stat-icon" style="background: rgba(99, 102, 241, 0.1); color: var(--primary-600);">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
             </div>
@@ -194,7 +186,7 @@
               <h3 style="font-size: 1.1rem; margin-bottom: 0.25rem;">Recently Added Materials</h3>
               <p style="font-size: 0.85rem; color: var(--text-muted);">Latest study content published or saved as draft.</p>
             </div>
-            <button class="btn btn-sm btn-primary" onclick="Admin.switchTab('content')">Manage All Content &rarr;</button>
+            <button class="btn btn-sm btn-primary" data-switch-tab="content">Manage All Content &rarr;</button>
           </div>
           <table class="admin-table">
             <thead>
@@ -416,6 +408,10 @@
           </div>
 
           <div style="display: flex; gap: 0.65rem; flex-wrap: wrap;">
+            <button type="button" class="btn btn-outline" id="migrate-textbooks-btn" title="Safely copy legacy textbooks from private study-materials to public-materials bucket">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+              <span>Migrate Textbooks &rarr; Public</span>
+            </button>
             <button class="btn btn-secondary" id="open-bulk-resource-btn">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
               <span>Bulk Upload PDFs</span>
@@ -528,7 +524,7 @@
             <h4 style="font-size: 1.1rem; margin-bottom: 0.35rem;">Drag & drop your PDF or image here</h4>
             <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 1rem;">or click to browse from your device</p>
             <input type="file" id="file-input-picker" accept=".pdf,image/png,image/jpeg,image/webp" style="display: none;">
-            <button type="button" class="btn btn-secondary" onclick="document.getElementById('file-input-picker').click()">
+            <button type="button" class="btn btn-secondary" data-trigger-click="file-input-picker">
               Browse Local Files
             </button>
           </div>
@@ -634,7 +630,7 @@
   <dialog id="resource-modal" class="modal" style="max-width: 720px;">
     <div class="modal-header">
       <h3 id="resource-modal-title">Create Study Resource</h3>
-      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('resource-modal').close()">&times;</button>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="resource-modal">&times;</button>
     </div>
     <form id="resource-modal-form">
       <input type="hidden" id="res-edit-id">
@@ -748,7 +744,7 @@
       </div>
 
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" onclick="document.getElementById('resource-modal').close()">Cancel</button>
+        <button type="button" class="btn btn-secondary" data-close-dialog="resource-modal">Cancel</button>
         <button type="submit" class="btn btn-primary" id="save-resource-submit-btn">Save Resource</button>
       </div>
     </form>
@@ -760,7 +756,7 @@
   <dialog id="chapter-modal" class="modal">
     <div class="modal-header">
       <h3 id="chapter-modal-title">Add Chapter</h3>
-      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('chapter-modal').close()">&times;</button>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="chapter-modal">&times;</button>
     </div>
     <form id="chapter-modal-form">
       <input type="hidden" id="chap-edit-id">
@@ -793,7 +789,7 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" onclick="document.getElementById('chapter-modal').close()">Cancel</button>
+        <button type="button" class="btn btn-secondary" data-close-dialog="chapter-modal">Cancel</button>
         <button type="submit" class="btn btn-primary">Save Chapter</button>
       </div>
     </form>
@@ -805,7 +801,7 @@
   <dialog id="subject-modal" class="modal">
     <div class="modal-header">
       <h3 id="subject-modal-title">Add Subject</h3>
-      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('subject-modal').close()">&times;</button>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="subject-modal">&times;</button>
     </div>
     <form id="subject-modal-form">
       <input type="hidden" id="sub-edit-id">
@@ -848,7 +844,7 @@
         </label>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" onclick="document.getElementById('subject-modal').close()">Cancel</button>
+        <button type="button" class="btn btn-secondary" data-close-dialog="subject-modal">Cancel</button>
         <button type="submit" class="btn btn-primary">Save Subject</button>
       </div>
     </form>
@@ -860,7 +856,7 @@
   <dialog id="board-modal" class="modal">
     <div class="modal-header">
       <h3 id="board-modal-title">Add Education Board</h3>
-      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('board-modal').close()">&times;</button>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="board-modal">&times;</button>
     </div>
     <form id="board-modal-form">
       <input type="hidden" id="board-edit-id">
@@ -883,7 +879,7 @@
         </label>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" onclick="document.getElementById('board-modal').close()">Cancel</button>
+        <button type="button" class="btn btn-secondary" data-close-dialog="board-modal">Cancel</button>
         <button type="submit" class="btn btn-primary" id="save-board-submit-btn">Save Board</button>
       </div>
     </form>
@@ -895,7 +891,7 @@
   <dialog id="class-modal" class="modal">
     <div class="modal-header">
       <h3 id="class-modal-title">Add Class</h3>
-      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('class-modal').close()">&times;</button>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="class-modal">&times;</button>
     </div>
     <form id="class-modal-form">
       <input type="hidden" id="class-edit-id">
@@ -918,7 +914,7 @@
         </label>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" onclick="document.getElementById('class-modal').close()">Cancel</button>
+        <button type="button" class="btn btn-secondary" data-close-dialog="class-modal">Cancel</button>
         <button type="submit" class="btn btn-primary" id="save-class-submit-btn">Save Class</button>
       </div>
     </form>
@@ -930,7 +926,7 @@
   <dialog id="quiz-question-modal" class="modal" style="max-width: 760px;">
     <div class="modal-header">
       <h3 id="quiz-modal-title">Add Quiz Question</h3>
-      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('quiz-question-modal').close()">&times;</button>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="quiz-question-modal">&times;</button>
     </div>
     <form id="quiz-question-form">
       <input type="hidden" id="qq-edit-id">
@@ -1019,7 +1015,7 @@
       </div>
 
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" onclick="document.getElementById('quiz-question-modal').close()">Cancel</button>
+        <button type="button" class="btn btn-secondary" data-close-dialog="quiz-question-modal">Cancel</button>
         <button type="submit" class="btn btn-primary" id="save-qq-submit-btn">Save Question</button>
       </div>
     </form>
@@ -1031,7 +1027,7 @@
   <dialog id="quiz-bulk-modal" class="modal" style="max-width: 820px;">
     <div class="modal-header">
       <h3>Bulk Upload Quiz Questions (CSV / JSON)</h3>
-      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('quiz-bulk-modal').close()">&times;</button>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="quiz-bulk-modal">&times;</button>
     </div>
     <div class="modal-body">
       <p style="font-size: 0.875rem; margin-bottom: 1rem;">
@@ -1088,7 +1084,7 @@
       </div>
     </div>
     <div class="modal-footer">
-      <button type="button" class="btn btn-secondary" onclick="document.getElementById('quiz-bulk-modal').close()">Cancel</button>
+      <button type="button" class="btn btn-secondary" data-close-dialog="quiz-bulk-modal">Cancel</button>
       <button type="button" class="btn btn-primary" id="bulk-import-submit-btn" disabled>Import Valid Questions</button>
     </div>
   </dialog>
@@ -1099,7 +1095,7 @@
   <dialog id="bulk-resource-modal" class="modal" style="max-width: 920px;">
     <div class="modal-header">
       <h3>Bulk Upload Study PDFs</h3>
-      <button class="btn btn-sm btn-ghost" onclick="document.getElementById('bulk-resource-modal').close()">&times;</button>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="bulk-resource-modal">&times;</button>
     </div>
     <div class="modal-body">
       <p style="font-size: 0.875rem; margin-bottom: 1rem; color: var(--text-secondary);">
@@ -1147,7 +1143,7 @@
         <div style="font-weight: 700; margin-bottom: 0.25rem;">Drag & drop multiple PDF files here</div>
         <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 0.75rem;">Up to 25 MB per PDF. Titles & chapters auto-fill from filenames.</p>
         <input type="file" id="bulk-res-file-input" accept="application/pdf" multiple style="display: none;">
-        <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('bulk-res-file-input').click()">
+        <button type="button" class="btn btn-sm btn-secondary" data-trigger-click="bulk-res-file-input">
           Choose Multiple PDFs
         </button>
       </div>
@@ -1180,7 +1176,7 @@
     </div>
     <div class="modal-footer">
       <span id="bulk-res-summary-badge" class="badge badge-secondary" style="margin-right: auto;">0 PDFs queued</span>
-      <button type="button" class="btn btn-secondary" onclick="document.getElementById('bulk-resource-modal').close()">Close</button>
+      <button type="button" class="btn btn-secondary" data-close-dialog="bulk-resource-modal">Close</button>
       <button type="button" class="btn btn-primary" id="bulk-res-submit-btn" disabled>Upload & Save All PDFs</button>
     </div>
   </dialog>
@@ -1191,7 +1187,7 @@
   <dialog id="contact-message-modal" class="modal" style="max-width: 640px;">
     <div class="modal-header">
       <h3 id="msg-modal-topic">Contact Message</h3>
-      <button type="button" class="btn btn-sm btn-ghost" onclick="document.getElementById('contact-message-modal').close()">&times;</button>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="contact-message-modal">&times;</button>
     </div>
     <div class="modal-body" style="display: flex; flex-direction: column; gap: 1rem;">
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; padding: 0.85rem 1rem; border-radius: var(--radius-md); background: var(--bg-surface-muted); border: 1px solid var(--border-subtle); font-size: 0.88rem;">
@@ -1218,7 +1214,7 @@
     </div>
     <div class="modal-footer">
       <button type="button" id="msg-modal-delete-btn" class="btn btn-sm btn-ghost" style="color: var(--danger-500); margin-right: auto;">Delete Message</button>
-      <button type="button" class="btn btn-secondary" onclick="document.getElementById('contact-message-modal').close()">Close</button>
+      <button type="button" class="btn btn-secondary" data-close-dialog="contact-message-modal">Close</button>
       <button type="button" id="msg-modal-save-status-btn" class="btn btn-primary">Save Status</button>
     </div>
   </dialog>

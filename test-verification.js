@@ -168,6 +168,7 @@ test('Terms and Conditions: Covers acceptance, educational use, prohibited condu
 
 test('Contact Us: Real backend submission, board-neutral categories, no response-time promises or fake contact info', () => {
   const content = fs.readFileSync(path.join(__dirname, 'pages/contact-us.html'), 'utf8');
+  const contactJs = fs.readFileSync(path.join(__dirname, 'js/pages/contact-us.js'), 'utf8');
   const dbJs = fs.readFileSync(path.join(__dirname, 'js/services/db.js'), 'utf8');
   const contactSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261129020000_contact_messages.sql'), 'utf8');
 
@@ -178,7 +179,7 @@ test('Contact Us: Real backend submission, board-neutral categories, no response
   assert.ok(content.includes('Account & Technical Support'), 'Missing Account & Technical Support category');
   assert.ok(content.includes('New Board, Class'), 'Missing New Board/Class/Subject request category');
   assert.ok(content.includes('Suggestions & Feedback'), 'Missing Suggestions & Feedback category');
-  assert.ok(content.includes('DbService.submitContactMessage'), 'Contact form must submit to DbService.submitContactMessage backend');
+  assert.ok(contactJs.includes('DbService.submitContactMessage'), 'Contact form controller must submit to DbService.submitContactMessage backend');
   assert.ok(!content.includes('24 to 48'), 'Must not guarantee a 24-48 hour response time');
   assert.ok(!content.includes('24–48'), 'Must not guarantee a 24-48 hour response time');
   assert.ok(!content.includes('123 Fake Street'), 'Found invented address');
@@ -255,11 +256,12 @@ test('Auth Service: requireUserAuth protects against redirect loops and preserve
   assert.ok(authJs.includes('message='), 'Missing message param in auth.js');
 });
 
-test('Auth Page: auth.html displays notice banner with message and recovers safe redirect URL', () => {
+test('Auth Page: auth.html & auth.js display notice banner with message and recover safe redirect URL', () => {
   const authHtml = fs.readFileSync(path.join(__dirname, 'pages/auth.html'), 'utf8');
+  const authPageJs = fs.readFileSync(path.join(__dirname, 'js/pages/auth.js'), 'utf8');
   assert.ok(authHtml.includes('auth-notice-banner'), 'Missing auth-notice-banner in auth.html');
   assert.ok(authHtml.includes('auth-notice-text'), 'Missing auth-notice-text in auth.html');
-  assert.ok(authHtml.includes('getSafeRedirectUrl'), 'Missing getSafeRedirectUrl in auth.html');
+  assert.ok(authPageJs.includes('getSafeRedirectUrl'), 'Missing getSafeRedirectUrl in js/pages/auth.js');
 });
 
 test('UI Service: initProtectedNavigation intercepts unauthenticated clicks on protected pages including PYQs and Quiz', () => {
@@ -290,9 +292,16 @@ test('Page Controllers: Protected controllers (including PYQs and Quiz) invoke A
   });
 });
 
-test('Public Controllers: Textbooks does NOT require authentication', () => {
+test('Public Controllers: Textbooks does NOT require authentication and supports Select Subject filtering', () => {
+  const tbHtml = fs.readFileSync(path.join(__dirname, 'pages/textbooks.html'), 'utf8');
   const tbJs = fs.readFileSync(path.join(__dirname, 'js/pages/textbooks.js'), 'utf8');
+  const authPageJs = fs.readFileSync(path.join(__dirname, 'js/pages/auth.js'), 'utf8');
+  const uiJs = fs.readFileSync(path.join(__dirname, 'js/utils/ui.js'), 'utf8');
   assert.ok(!tbJs.includes('requireUserAuth'), 'Textbooks controller should not call requireUserAuth');
+  assert.ok(tbHtml.includes('id="textbooks-subject-dropdown"') && tbHtml.includes('Select Subject:'), 'Missing Select Subject dropdown in pages/textbooks.html');
+  assert.ok(tbJs.includes('renderTextbooks') && tbJs.includes('textbooks-subject-dropdown'), 'Missing subject filtering logic in js/pages/textbooks.js');
+  assert.ok(authPageJs.includes('bad_oauth_state'), 'Missing bad_oauth_state friendly handling in js/pages/auth.js');
+  assert.ok(uiJs.includes('handleStrayOAuthRedirect'), 'Missing root OAuth callback fallback handler in js/utils/ui.js');
 });
 
 test('Viewer Controller: Allows public access to textbooks only; requires auth for PYQs, notes, and solutions', () => {
@@ -365,12 +374,13 @@ test('Security: Frontend code never exposes service_role key or Google client se
   });
 });
 
-test('Dynamic Boards & Classes: select.html loads active boards/classes dynamically without hardcoded options', () => {
+test('Dynamic Boards & Classes: select.html & select.js load active boards/classes dynamically without hardcoded options', () => {
   const selectHtml = fs.readFileSync(path.join(__dirname, 'pages/select.html'), 'utf8');
+  const selectJs = fs.readFileSync(path.join(__dirname, 'js/pages/select.js'), 'utf8');
   assert.ok(!selectHtml.includes('UP Board'), 'Hardcoded UP Board option should be removed from select.html');
-  assert.ok(selectHtml.includes('DbService.getBoards({ activeOnly: true })'), 'Missing dynamic getBoards call in select.html');
-  assert.ok(selectHtml.includes('DbService.getClasses(boardId, { activeOnly: true })'), 'Missing dynamic getClasses call in select.html');
-  assert.ok(selectHtml.includes('Study materials for this board and class are coming soon.'), 'Missing friendly coming-soon message');
+  assert.ok(selectJs.includes('DbService.getBoards({ activeOnly: true })'), 'Missing dynamic getBoards call in js/pages/select.js');
+  assert.ok(selectJs.includes('DbService.getClasses(boardId, { activeOnly: true })'), 'Missing dynamic getClasses call in js/pages/select.js');
+  assert.ok(selectJs.includes('Study materials for this board and class are coming soon.'), 'Missing friendly coming-soon message');
 });
 
 test('Quiz System: Navigation, pages, admin management, and secure RPCs exist', () => {
@@ -423,9 +433,9 @@ function testAsync(name, fn) {
 }
 
 test('Redirect Safety (SEC-02): getSafeRedirectUrl blocks javascript:, data:, vbscript:, //, backslashes & external origins', () => {
-  const authHtml = fs.readFileSync(path.join(__dirname, 'pages/auth.html'), 'utf8');
-  const fnMatch = authHtml.match(/function getSafeRedirectUrl\(rawTarget = null\)[\s\S]*?\n      \}/);
-  assert.ok(fnMatch, 'Could not locate getSafeRedirectUrl in pages/auth.html');
+  const authPageJs = fs.readFileSync(path.join(__dirname, 'js/pages/auth.js'), 'utf8');
+  const fnMatch = authPageJs.match(/function getSafeRedirectUrl\(rawTarget = null\)[\s\S]*?\n  \}/);
+  assert.ok(fnMatch, 'Could not locate getSafeRedirectUrl in js/pages/auth.js');
 
   const sandbox = {
     window: { location: { origin: 'https://boardsbuddy.vercel.app', href: 'https://boardsbuddy.vercel.app/pages/auth.html' } },
@@ -523,10 +533,26 @@ test('Security Headers (SEC-06): vercel.json includes CSP, HSTS, Permissions-Pol
     assert.ok(vercelCfg.rewrites.every(r => !r.destination.endsWith('.html')), 'cleanUrls: true rewrites should use extensionless /pages/* destinations');
   }
 
-  const profileHtml = fs.readFileSync(path.join(__dirname, 'pages/profile.html'), 'utf8');
+  const profileJs = fs.readFileSync(path.join(__dirname, 'js/pages/profile.js'), 'utf8');
   const uiJs = fs.readFileSync(path.join(__dirname, 'js/utils/ui.js'), 'utf8');
-  assert.ok(profileHtml.includes('UI.safeHttpUrl(avatarUrl)') && !profileHtml.includes('onerror='), 'profile.html avatar must validate protocol and avoid inline onerror');
+  assert.ok(profileJs.includes('UI.safeHttpUrl(avatarUrl)') && !profileJs.includes('onerror='), 'profile.js avatar must validate protocol and avoid inline onerror');
   assert.ok(uiJs.includes('safeHttpUrl(rawAvatarUrl)') && !uiJs.includes('onerror="this.style'), 'ui.js header avatar must validate protocol and avoid inline onerror');
+
+  // Verify strict script-src CSP (no unsafe-inline in script-src) and zero inline <script> / on* handlers
+  const scriptSrcDirective = headersMap['Content-Security-Policy'].split(';').find(d => d.trim().startsWith('script-src'));
+  assert.ok(scriptSrcDirective && !scriptSrcDirective.includes("'unsafe-inline'"), 'script-src CSP must not allow unsafe-inline');
+
+  const htmlFiles = [
+    'index.html',
+    'admin/index.html',
+    'admin/login.html',
+    ...fs.readdirSync(path.join(__dirname, 'pages')).filter(f => f.endsWith('.html')).map(f => path.join('pages', f))
+  ];
+  htmlFiles.forEach(rel => {
+    const html = fs.readFileSync(path.join(__dirname, rel), 'utf8');
+    assert.ok(!/<script(?![^>]*src=)[^>]*>/i.test(html), `Found inline <script> block in ${rel}`);
+    assert.ok(!/\son(click|load|error|submit|change|input|keyup)\s*=/i.test(html), `Found inline event handler in ${rel}`);
+  });
 
   const finalSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261129050000_complete_production_security_fix.sql'), 'utf8');
   assert.ok(finalSql.includes('pg_policies') && finalSql.includes('quiz_bookmarks'), 'Comprehensive migration 20261129050000 missing dynamic policy cleanup or quiz_bookmarks');
@@ -535,22 +561,26 @@ test('Security Headers (SEC-06): vercel.json includes CSP, HSTS, Permissions-Pol
 // -------------------------------------------------------------
 // Test Suite 8: Priority 3 & 4 (Rate Limits, Query Hardening, Performance, Cleanup)
 // -------------------------------------------------------------
-test('Rate Limits & Performance (P3/P4): Contact honeypot, cooldown, login throttling, cache headers & DB migration exist', () => {
+test('Rate Limits & Performance (P3/P4): Contact honeypot, cooldown, atomic SQL rate limits, cache headers & textbook migration exist', () => {
   const contactHtml = fs.readFileSync(path.join(__dirname, 'pages/contact-us.html'), 'utf8');
   const authHtml = fs.readFileSync(path.join(__dirname, 'pages/auth.html'), 'utf8');
+  const authPageJs = fs.readFileSync(path.join(__dirname, 'js/pages/auth.js'), 'utf8');
   const vercelCfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'vercel.json'), 'utf8'));
   const rateSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261130000000_rate_limits_and_performance.sql'), 'utf8');
   const dbJs = fs.readFileSync(path.join(__dirname, 'js/services/db.js'), 'utf8');
   const uiJs = fs.readFileSync(path.join(__dirname, 'js/utils/ui.js'), 'utf8');
+  const adminJs = fs.readFileSync(path.join(__dirname, 'js/pages/admin.js'), 'utf8');
 
   assert.ok(contactHtml.includes('contact-company-website'), 'Missing contact form spam honeypot input');
-  assert.ok(authHtml.includes('LOGIN_THROTTLE_KEY') && authHtml.includes('RESET_COOLDOWN_KEY'), 'Missing login/reset client throttle in auth.html');
+  assert.ok(authPageJs.includes('LOGIN_THROTTLE_KEY') && authPageJs.includes('RESET_COOLDOWN_KEY'), 'Missing login/reset client throttle in js/pages/auth.js');
   assert.ok(!authHtml.includes('value="Maharashtra State Board|Class 10 (SSC)"'), 'Hardcoded SSC signup fallback option should be removed');
   assert.ok(vercelCfg.headers.some(h => h.source === '/css/(.*)') && vercelCfg.headers.some(h => h.source === '/js/(.*)'), 'Missing static asset Cache-Control headers in vercel.json');
   assert.ok(rateSql.includes('enforce_contact_message_rate_limit') && rateSql.includes('enforce_quiz_attempt_rate_limit'), 'Missing SQL rate-limit triggers');
+  assert.ok(rateSql.includes('pg_advisory_xact_lock'), 'Rate-limit SQL triggers must use advisory locks against concurrency bypass');
   assert.ok(rateSql.includes('idx_resources_board_class_type_pub'), 'Missing composite resources index in SQL');
   assert.ok(dbJs.includes('function sanitizeSearchTerm') && dbJs.includes("select('id', { count: 'exact', head: true })"), 'Missing search sanitizer or lightweight head stats in db.js');
   assert.ok(uiJs.includes('latestSearchReqId'), 'Missing stale search response guard in ui.js');
+  assert.ok(adminJs.includes('migrateLegacyTextbooks') && !/\bonclick\s*=/i.test(adminJs), 'admin.js must include migrateLegacyTextbooks and zero inline onclick handlers');
 
   ['pages/textbooks.html', 'pages/notes.html', 'pages/short-notes.html', 'pages/pyqs.html', 'pages/chapterwise-pyqs.html', 'pages/pyq-solutions.html', 'pages/viewer.html'].forEach(rel => {
     const html = fs.readFileSync(path.join(__dirname, rel), 'utf8');

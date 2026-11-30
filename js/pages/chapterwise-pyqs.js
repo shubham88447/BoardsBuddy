@@ -122,7 +122,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                       </div>
                       <div style="display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end;">
                         ${hasPdf ? `
-                          <a href="${viewerUrl}" class="btn btn-sm btn-outline full-viewer-btn" title="Open in dedicated viewer with chapter sidebar" onclick="event.stopPropagation()">
+                          <a href="${viewerUrl}" class="btn btn-sm btn-outline full-viewer-btn" title="Open in dedicated viewer with chapter sidebar">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
                             <span>Full Viewer</span>
                           </a>

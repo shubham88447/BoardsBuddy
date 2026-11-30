@@ -499,8 +499,22 @@ const UI = (function () {
     });
   }
 
+  // Forward stray OAuth callback errors/codes landed on root Site URL to auth page
+  function handleStrayOAuthRedirect() {
+    if (typeof window === 'undefined' || !window.location) return;
+    if (window.location.pathname.includes('auth')) return;
+    const sp = new URLSearchParams(window.location.search);
+    const hp = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+    if (sp.has('error') || sp.has('error_code') || hp.has('error') || sp.has('code') || hp.has('access_token')) {
+      const isPages = window.location.pathname.includes('/pages/');
+      const target = (isPages ? 'auth.html' : 'pages/auth.html') + window.location.search + window.location.hash;
+      window.location.replace(target);
+    }
+  }
+
   // Initialize on DOM load
   document.addEventListener('DOMContentLoaded', () => {
+    handleStrayOAuthRedirect();
     initTheme();
     updateHeaderContext();
     initGlobalSearch();

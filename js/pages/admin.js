@@ -148,6 +148,65 @@ const Admin = (function () {
     await refreshHierarchyCaches();
     await loadOverview();
     setupModalsAndEvents();
+    bindDelegatedUiActions();
+  }
+
+  function bindDelegatedUiActions() {
+    document.addEventListener('click', (e) => {
+      const switchEl = e.target.closest('[data-switch-tab]');
+      if (switchEl) {
+        switchTab(switchEl.getAttribute('data-switch-tab'));
+        return;
+      }
+
+      const closeEl = e.target.closest('[data-close-dialog]');
+      if (closeEl) {
+        const dlgId = closeEl.getAttribute('data-close-dialog');
+        document.getElementById(dlgId)?.close();
+        return;
+      }
+
+      const triggerEl = e.target.closest('[data-trigger-click]');
+      if (triggerEl) {
+        const targetId = triggerEl.getAttribute('data-trigger-click');
+        document.getElementById(targetId)?.click();
+        return;
+      }
+
+      const actionEl = e.target.closest('[data-admin-action]');
+      if (!actionEl) return;
+      const action = actionEl.getAttribute('data-admin-action');
+      const id = actionEl.getAttribute('data-id');
+      const arg = actionEl.getAttribute('data-arg');
+      const boolArg = arg === 'true';
+
+      switch (action) {
+        case 'filterClassesByBoard': return filterClassesByBoard(id);
+        case 'toggleBoardActive': return toggleBoardActive(id, boolArg);
+        case 'editBoard': return editBoard(id);
+        case 'deleteBoard': return deleteBoard(id);
+        case 'viewSubjectsForClass': return viewSubjectsForClass(id, arg);
+        case 'toggleClassActive': return toggleClassActive(id, boolArg);
+        case 'editClass': return editClass(id);
+        case 'deleteClass': return deleteClass(id);
+        case 'editSubject': return editSubject(id);
+        case 'deleteSubject': return deleteSubject(id);
+        case 'editChapter': return editChapter(id);
+        case 'deleteChapter': return deleteChapter(id);
+        case 'uploadPdfForResource': return uploadPdfForResource(id);
+        case 'togglePublish': return togglePublish(id, boolArg);
+        case 'editResource': return editResource(id);
+        case 'deleteResource': return deleteResource(id);
+        case 'toggleQuizStatus': return toggleQuizStatus(id, arg);
+        case 'editQuizQuestion': return editQuizQuestion(id);
+        case 'deleteQuizQuestion': return deleteQuizQuestion(id);
+        case 'openContactMessageModal': return openContactMessageModal(id);
+        case 'updateMessageStatus': return updateMessageStatus(id, arg);
+        case 'deleteContactMessage': return deleteContactMessage(id);
+      }
+    });
+
+    document.getElementById('migrate-textbooks-btn')?.addEventListener('click', migrateLegacyTextbooks);
   }
 
   function switchTab(tabKey) {
@@ -377,9 +436,8 @@ const Admin = (function () {
       document.getElementById('stat-published-drafts').textContent = `${stats.publishedResources} / ${stats.draftResources}`;
       updateMessageBadgeCount(stats.newMessagesCount || 0);
 
-      const recent = await DbService.getResources({ onlyPublished: false });
+      const recentSlice = await DbService.getResources({ onlyPublished: false, limit: 6 });
       const recentTable = document.getElementById('overview-recent-table-body');
-      const recentSlice = recent.slice(0, 6);
 
       if (recentSlice.length === 0) {
         recentTable.innerHTML = `<tr><td colspan="5" class="text-center text-muted">No materials created yet.</td></tr>`;
@@ -443,12 +501,12 @@ const Admin = (function () {
           </td>
           <td>
             <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
-              <button class="btn btn-sm btn-outline" onclick="Admin.filterClassesByBoard('${b.id}')">Classes</button>
-              <button class="btn btn-sm btn-ghost" onclick="Admin.toggleBoardActive('${b.id}', ${b.is_active === false})">
+              <button type="button" class="btn btn-sm btn-outline" data-admin-action="filterClassesByBoard" data-id="${UI.escapeHtml(b.id)}">Classes</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-admin-action="toggleBoardActive" data-id="${UI.escapeHtml(b.id)}" data-arg="${b.is_active === false}">
                 ${b.is_active !== false ? 'Deactivate' : 'Activate'}
               </button>
-              <button class="btn btn-sm btn-secondary" onclick="Admin.editBoard('${b.id}')">Edit</button>
-              <button class="btn btn-sm btn-danger" onclick="Admin.deleteBoard('${b.id}')">Delete</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-admin-action="editBoard" data-id="${UI.escapeHtml(b.id)}">Edit</button>
+              <button type="button" class="btn btn-sm btn-danger" data-admin-action="deleteBoard" data-id="${UI.escapeHtml(b.id)}">Delete</button>
             </div>
           </td>
         </tr>
@@ -485,12 +543,12 @@ const Admin = (function () {
           </td>
           <td>
             <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
-              <button class="btn btn-sm btn-outline" onclick="Admin.viewSubjectsForClass('${c.board_id}', '${c.id}')">View Subjects</button>
-              <button class="btn btn-sm btn-ghost" onclick="Admin.toggleClassActive('${c.id}', ${c.is_active === false})">
+              <button type="button" class="btn btn-sm btn-outline" data-admin-action="viewSubjectsForClass" data-id="${UI.escapeHtml(c.board_id)}" data-arg="${UI.escapeHtml(c.id)}">View Subjects</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-admin-action="toggleClassActive" data-id="${UI.escapeHtml(c.id)}" data-arg="${c.is_active === false}">
                 ${c.is_active !== false ? 'Deactivate' : 'Activate'}
               </button>
-              <button class="btn btn-sm btn-secondary" onclick="Admin.editClass('${c.id}')">Edit</button>
-              <button class="btn btn-sm btn-danger" onclick="Admin.deleteClass('${c.id}')">Delete</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-admin-action="editClass" data-id="${UI.escapeHtml(c.id)}">Edit</button>
+              <button type="button" class="btn btn-sm btn-danger" data-admin-action="deleteClass" data-id="${UI.escapeHtml(c.id)}">Delete</button>
             </div>
           </td>
         </tr>
@@ -561,8 +619,8 @@ const Admin = (function () {
           </td>
           <td>
             <div style="display: flex; gap: 0.4rem;">
-              <button class="btn btn-sm btn-secondary" onclick="Admin.editSubject('${s.id}')">Edit</button>
-              <button class="btn btn-sm btn-danger" onclick="Admin.deleteSubject('${s.id}')">Delete</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-admin-action="editSubject" data-id="${UI.escapeHtml(s.id)}">Edit</button>
+              <button type="button" class="btn btn-sm btn-danger" data-admin-action="deleteSubject" data-id="${UI.escapeHtml(s.id)}">Delete</button>
             </div>
           </td>
         </tr>
@@ -613,8 +671,8 @@ const Admin = (function () {
           <td><span class="badge ${ch.is_active !== false ? 'badge-success' : 'badge-warning'}">${ch.is_active !== false ? 'Active' : 'Inactive'}</span></td>
           <td>
             <div style="display: flex; gap: 0.4rem;">
-              <button class="btn btn-sm btn-secondary" onclick="Admin.editChapter('${ch.id}')">Edit</button>
-              <button class="btn btn-sm btn-danger" onclick="Admin.deleteChapter('${ch.id}')">Delete</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-admin-action="editChapter" data-id="${UI.escapeHtml(ch.id)}">Edit</button>
+              <button type="button" class="btn btn-sm btn-danger" data-admin-action="deleteChapter" data-id="${UI.escapeHtml(ch.id)}">Delete</button>
             </div>
           </td>
         </tr>
@@ -680,15 +738,15 @@ const Admin = (function () {
           <td>
             <div style="display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap;">
               ${isExternal ? `
-                <button class="btn btn-sm btn-primary" onclick="Admin.uploadPdfForResource('${r.id}')" title="Upload local PDF to Supabase Storage to fix CORS">
+                <button type="button" class="btn btn-sm btn-primary" data-admin-action="uploadPdfForResource" data-id="${UI.escapeHtml(r.id)}" title="Upload local PDF to Supabase Storage to fix CORS">
                   Upload to Storage
                 </button>
               ` : ''}
-              <button class="btn btn-sm ${r.is_published ? 'btn-ghost' : 'btn-outline'}" onclick="Admin.togglePublish('${r.id}', ${!r.is_published})">
+              <button type="button" class="btn btn-sm ${r.is_published ? 'btn-ghost' : 'btn-outline'}" data-admin-action="togglePublish" data-id="${UI.escapeHtml(r.id)}" data-arg="${!r.is_published}">
                 ${r.is_published ? 'Unpublish' : 'Publish'}
               </button>
-              <button class="btn btn-sm btn-secondary" onclick="Admin.editResource('${r.id}')">Edit</button>
-              <button class="btn btn-sm btn-danger" onclick="Admin.deleteResource('${r.id}')">Delete</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-admin-action="editResource" data-id="${UI.escapeHtml(r.id)}">Edit</button>
+              <button type="button" class="btn btn-sm btn-danger" data-admin-action="deleteResource" data-id="${UI.escapeHtml(r.id)}">Delete</button>
             </div>
           </td>
         </tr>
@@ -754,11 +812,11 @@ const Admin = (function () {
             </td>
             <td>
               <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
-                <button class="btn btn-sm ${q.status === 'published' ? 'btn-ghost' : 'btn-outline'}" onclick="Admin.toggleQuizStatus('${q.id}', '${q.status === 'published' ? 'draft' : 'published'}')">
+                <button type="button" class="btn btn-sm ${q.status === 'published' ? 'btn-ghost' : 'btn-outline'}" data-admin-action="toggleQuizStatus" data-id="${UI.escapeHtml(q.id)}" data-arg="${q.status === 'published' ? 'draft' : 'published'}">
                   ${q.status === 'published' ? 'Unpublish' : 'Publish'}
                 </button>
-                <button class="btn btn-sm btn-secondary" onclick="Admin.editQuizQuestion('${q.id}')">Edit</button>
-                <button class="btn btn-sm btn-danger" onclick="Admin.deleteQuizQuestion('${q.id}')">Delete</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-admin-action="editQuizQuestion" data-id="${UI.escapeHtml(q.id)}">Edit</button>
+                <button type="button" class="btn btn-sm btn-danger" data-admin-action="deleteQuizQuestion" data-id="${UI.escapeHtml(q.id)}">Delete</button>
               </div>
             </td>
           </tr>
@@ -2097,9 +2155,9 @@ const Admin = (function () {
             </td>
             <td>
               <div class="action-buttons-cell">
-                <button class="btn btn-sm btn-outline" onclick="Admin.openContactMessageModal('${msg.id}')">View</button>
-                ${msg.status !== 'resolved' ? `<button class="btn btn-sm btn-ghost" onclick="Admin.updateMessageStatus('${msg.id}', 'resolved')">Resolve</button>` : ''}
-                <button class="btn btn-sm btn-ghost" style="color: var(--danger-500);" onclick="Admin.deleteContactMessage('${msg.id}')">Delete</button>
+                <button type="button" class="btn btn-sm btn-outline" data-admin-action="openContactMessageModal" data-id="${UI.escapeHtml(msg.id)}">View</button>
+                ${msg.status !== 'resolved' ? `<button type="button" class="btn btn-sm btn-ghost" data-admin-action="updateMessageStatus" data-id="${UI.escapeHtml(msg.id)}" data-arg="resolved">Resolve</button>` : ''}
+                <button type="button" class="btn btn-sm btn-ghost" style="color: var(--danger-500);" data-admin-action="deleteContactMessage" data-id="${UI.escapeHtml(msg.id)}">Delete</button>
               </div>
             </td>
           </tr>
@@ -2460,6 +2518,90 @@ const Admin = (function () {
     }
   }
 
+  async function migrateLegacyTextbooks() {
+    const bridge = window.BoardsBuddyClient;
+    if (!bridge || !bridge.isLive()) {
+      UI.showToast('Textbook storage migration requires a live Supabase connection.', 'warning');
+      return;
+    }
+
+    const isAdmin = await AuthService.checkIsAdmin();
+    if (!isAdmin) {
+      UI.showToast('Administrator privileges required.', 'error');
+      return;
+    }
+
+    const btn = document.getElementById('migrate-textbooks-btn');
+    if (btn) btn.disabled = true;
+
+    try {
+      const allResources = await DbService.getResources({ onlyPublished: false });
+      const candidates = (allResources || []).filter(r => {
+        if ((r.type || '').toLowerCase() !== 'textbook') return false;
+        const parsed = StorageService.parseStoragePath(r);
+        return parsed && parsed.bucket === 'study-materials' && parsed.path;
+      });
+
+      if (!candidates.length) {
+        UI.showToast('All Supabase-hosted textbooks are already in public-materials.', 'info');
+        return;
+      }
+
+      const ok = confirm(
+        `Found ${candidates.length} textbook(s) in legacy study-materials.\n\n` +
+        `This will copy each PDF to public-materials, verify HTTP 200 public access, and update the database record.\n` +
+        `Original files will NOT be deleted.`
+      );
+      if (!ok) return;
+
+      let migrated = 0;
+      let failed = 0;
+
+      for (const r of candidates) {
+        try {
+          const parsed = StorageService.parseStoragePath(r);
+          const { data: blob, error: dlErr } = await bridge.client.storage
+            .from(parsed.bucket)
+            .download(parsed.path);
+          if (dlErr || !blob) throw dlErr || new Error('Download returned empty blob');
+
+          const baseName = parsed.path.split('/').pop() || `${r.id}.pdf`;
+          const pdfFile = new File([blob], baseName, { type: 'application/pdf' });
+
+          const uploaded = await StorageService.uploadFile(pdfFile, 'public-materials', 'textbooks');
+          if (!uploaded?.publicUrl) throw new Error('Failed to generate public URL for copied file');
+
+          const verifyResp = await fetch(uploaded.publicUrl, { method: 'HEAD' });
+          if (!verifyResp.ok) {
+            throw new Error(`Verification HEAD check returned HTTP ${verifyResp.status}`);
+          }
+
+          await DbService.saveResource({
+            id: r.id,
+            file_url: uploaded.publicUrl,
+            storage_bucket: uploaded.bucket,
+            storage_path: uploaded.path
+          });
+          migrated++;
+        } catch (itemErr) {
+          console.error(`Textbook migration failed for ${r.id}:`, itemErr);
+          failed++;
+        }
+      }
+
+      await loadContent();
+      UI.showToast(
+        `Textbook migration finished: ${migrated} migrated, ${failed} failed (originals preserved).`,
+        failed > 0 ? 'warning' : 'success',
+        6000
+      );
+    } catch (err) {
+      UI.showToast('Textbook migration error: ' + err.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', init);
 
   return {
@@ -2485,7 +2627,8 @@ const Admin = (function () {
     deleteQuizQuestion,
     openContactMessageModal,
     updateMessageStatus,
-    deleteContactMessage
+    deleteContactMessage,
+    migrateLegacyTextbooks
   };
 })();
 

@@ -184,7 +184,7 @@ const DbService = (function () {
     return chapters.find(c => c.id === chapterId) || null;
   }
 
-  async function getResources({ type, boardId, classId, subjectId, chapterId, year, onlyPublished = true } = {}) {
+  async function getResources({ type, boardId, classId, subjectId, chapterId, year, onlyPublished = true, limit = null } = {}) {
     if (bridge.isLive()) {
       let query = bridge.client
         .from('resources')
@@ -198,6 +198,7 @@ const DbService = (function () {
       if (chapterId) query = query.eq('chapter_id', chapterId);
       if (year) query = query.eq('year', year);
       if (onlyPublished) query = query.eq('is_published', true);
+      if (limit && Number(limit) > 0) query = query.limit(Number(limit));
 
       const { data, error } = await query;
       if (error) throw error;
