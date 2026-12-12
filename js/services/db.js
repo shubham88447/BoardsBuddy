@@ -2304,6 +2304,97 @@ const DbService = (function () {
     setLocalCollection(tabsKey, tabs);
   }
 
+  /* ==========================================================================
+     AI Study Assistant Admin Settings & Usage Monitoring
+     ========================================================================== */
+  function isAiSchemaMissingError(err) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return code === '42P01' || code === '42883' || code === 'PGRST205' || code === 'PGRST202' ||
+      msg.includes('ai_settings') || msg.includes('get_admin_ai_usage_summary');
+  }
+
+  async function getAdminAiUsageSummary() {
+    const defaultSummary = {
+      settings: {
+        is_enabled: true,
+        vision_enabled: false,
+        daily_user_limit: 3,
+        daily_global_limit: 30,
+        max_input_words: 300,
+        max_output_tokens: 700,
+        global_cooldown_until: null,
+        last_quota_error_at: null,
+        last_quota_error_message: null
+      },
+      today: {
+        usage_date: new Date().toISOString().slice(0, 10),
+        global_used: 0,
+        active_students: 0,
+        approx_tokens_in: 0,
+        approx_tokens_out: 0
+      },
+      recent_days: []
+    };
+
+    if (bridge.isLive()) {
+      const { data, error } = await bridge.client.rpc('get_admin_ai_usage_summary');
+      if (error) {
+        if (isAiSchemaMissingError(error)) {
+          return { ...defaultSummary, _schemaMissing: true };
+        }
+        throw error;
+      }
+      return data || defaultSummary;
+    }
+
+    const aiKey = config.STORAGE_KEYS?.MOCK_DB_AI_SETTINGS || 'boardsbuddy_mock_ai_settings_v1';
+    const stored = getLocalCollection(aiKey, null);
+    return {
+      ...defaultSummary,
+      settings: stored && typeof stored === 'object' ? { ...defaultSummary.settings, ...stored } : defaultSummary.settings
+    };
+  }
+
+  async function saveAdminAiSettings(settingsData) {
+    const payload = {
+      is_enabled: settingsData?.is_enabled !== false,
+      vision_enabled: false, // Disabled initially until Phase 3
+      daily_user_limit: Math.min(50, Math.max(1, parseInt(settingsData?.daily_user_limit, 10) || 3)),
+      daily_global_limit: Math.min(10000, Math.max(1, parseInt(settingsData?.daily_global_limit, 10) || 30)),
+      max_input_words: Math.min(1000, Math.max(50, parseInt(settingsData?.max_input_words, 10) || 300)),
+      max_output_tokens: Math.min(4096, Math.max(128, parseInt(settingsData?.max_output_tokens, 10) || 700)),
+      updated_at: new Date().toISOString()
+    };
+
+    if (settingsData?.clearCooldown === true) {
+      payload.global_cooldown_until = null;
+      payload.last_quota_error_message = null;
+    }
+
+    if (bridge.isLive()) {
+      const { data, error } = await bridge.client
+        .from('ai_settings')
+        .update(payload)
+        .eq('id', 'default')
+        .select()
+        .single();
+      if (error) {
+        if (isAiSchemaMissingError(error)) {
+          throw new Error('Database setup required: run migration 20261213000000_ai_assistant_limits.sql in Supabase SQL Editor.');
+        }
+        throw error;
+      }
+      return data;
+    }
+
+    const aiKey = config.STORAGE_KEYS?.MOCK_DB_AI_SETTINGS || 'boardsbuddy_mock_ai_settings_v1';
+    const current = getLocalCollection(aiKey, {});
+    const merged = { ...(current || {}), ...payload };
+    setLocalCollection(aiKey, merged);
+    return merged;
+  }
+
   return {
     getBoards,
     getClasses,
@@ -2362,7 +2453,9 @@ const DbService = (function () {
     getStudyTabs,
     saveStudyTab: withCatalogInvalidation(saveStudyTab),
     toggleStudyTabVisibility: withCatalogInvalidation(toggleStudyTabVisibility),
-    deleteStudyTab: withCatalogInvalidation(deleteStudyTab)
+    deleteStudyTab: withCatalogInvalidation(deleteStudyTab),
+    getAdminAiUsageSummary,
+    saveAdminAiSettings
   };
 })();
 

@@ -193,7 +193,10 @@
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
 
-            <canvas id="pdf-canvas"></canvas>
+            <div id="pdf-page-wrapper" class="pdf-page-wrapper">
+              <canvas id="pdf-canvas"></canvas>
+              <div id="pdf-text-layer" class="textLayer" aria-label="Selectable PDF text"></div>
+            </div>
 
             <button id="pdf-float-next" class="pdf-float-nav pdf-float-next" aria-label="Next Page" title="Next Page (&rarr; or click right)">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
@@ -206,6 +209,97 @@
         
       </div>
     </main>
+
+    <!-- Floating Selection "Ask AI" Chip -->
+    <button type="button" id="bb-selection-ask-btn" class="bb-selection-ask-btn hidden" aria-label="Ask AI about selected text">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M5 19l1-2.5L8.5 15.5 6 14.5 5 12l-1 2.5L1.5 15.5 4 16.5 5 19z"/></svg>
+      <span>Ask AI</span>
+    </button>
+
+    <!-- Floating AI Study Assistant Launcher (Visible while reading) -->
+    <button type="button" id="bb-ai-fab" class="bb-ai-fab" aria-label="Open BoardsBuddy AI Study Assistant" aria-expanded="false" aria-controls="bb-ai-panel" title="Open AI Study Assistant">
+      <span class="bb-ai-fab-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l1.8 4.4L18.2 9.2l-4.4 1.8L12 15.4l-1.8-4.4L5.8 9.2l4.4-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/><path d="M5 16l.7 1.6L7.3 18.3l-1.6.7L5 20.6l-.7-1.6L2.7 18.3l1.6-.7L5 16z"/></svg>
+      </span>
+      <span class="bb-ai-fab-label">Ask AI</span>
+      <span id="bb-ai-fab-badge" class="bb-ai-fab-badge hidden" aria-hidden="true">Text ready</span>
+    </button>
+
+    <!-- AI Study Assistant Side Panel (Desktop) / Bottom Drawer (Mobile) -->
+    <div id="bb-ai-backdrop" class="bb-ai-backdrop hidden" aria-hidden="true"></div>
+    <aside id="bb-ai-panel" class="bb-ai-panel hidden" role="dialog" aria-modal="false" aria-labelledby="bb-ai-panel-title">
+      <div class="bb-ai-header">
+        <div class="bb-ai-brand">
+          <div class="bb-ai-brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l1.8 4.4L18.2 9.2l-4.4 1.8L12 15.4l-1.8-4.4L5.8 9.2l4.4-1.8L12 3z"/></svg>
+          </div>
+          <div>
+            <h2 id="bb-ai-panel-title" class="bb-ai-title">BoardsBuddy AI</h2>
+            <div class="bb-ai-subtitle-row">
+              <span id="bb-ai-quota-pill" class="bb-ai-quota-pill">Checking quota...</span>
+            </div>
+          </div>
+        </div>
+        <div class="bb-ai-header-actions">
+          <button type="button" id="bb-ai-lang-toggle" class="bb-ai-lang-btn" title="Switch response language (English / Hinglish)">English</button>
+          <button type="button" id="bb-ai-clear-btn" class="bb-ai-icon-btn" title="Clear chat messages" aria-label="Clear chat">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+          </button>
+          <button type="button" id="bb-ai-close-btn" class="bb-ai-icon-btn" title="Close AI Assistant" aria-label="Close AI Assistant">&times;</button>
+        </div>
+      </div>
+
+      <div id="bb-ai-context-bar" class="bb-ai-context-bar">
+        <span id="bb-ai-study-context-pill" class="bb-ai-context-pill">Ready to assist</span>
+      </div>
+
+      <div id="bb-ai-auth-banner" class="bb-ai-status-banner hidden" role="status">
+        <p id="bb-ai-auth-banner-text">Sign in with your free BoardsBuddy student account to ask up to 3 AI questions per day.</p>
+        <a id="bb-ai-auth-login-link" href="auth.html" class="btn btn-sm btn-primary">Sign In to Continue</a>
+      </div>
+
+      <div id="bb-ai-limit-banner" class="bb-ai-limit-banner hidden" role="alert"></div>
+
+      <div id="bb-ai-messages" class="bb-ai-messages" aria-live="polite"></div>
+
+      <div class="bb-ai-composer-wrap">
+        <div id="bb-ai-selected-box" class="bb-ai-selected-box hidden">
+          <div class="bb-ai-selected-header">
+            <span>Selected PDF Text</span>
+            <button type="button" id="bb-ai-clear-selection-btn" class="bb-ai-clear-sel-btn" title="Remove selected text">&times;</button>
+          </div>
+          <p id="bb-ai-selected-preview" class="bb-ai-selected-preview"></p>
+        </div>
+
+        <div id="bb-ai-quick-actions" class="bb-ai-quick-actions" aria-label="Quick AI prompts">
+          <button type="button" class="bb-ai-chip" data-prompt="Explain this concept in simple language.">Explain simply</button>
+          <button type="button" class="bb-ai-chip" data-prompt="Explain this in easy Hinglish with a clear example.">Hinglish</button>
+          <button type="button" class="bb-ai-chip" data-prompt="Break down the formula, symbols, and units step by step.">Formula &amp; units</button>
+          <button type="button" class="bb-ai-chip" data-prompt="Give important board exam points and key takeaways from this.">Exam points</button>
+          <button type="button" class="bb-ai-chip" data-prompt="Summarize this section briefly.">Summarize</button>
+        </div>
+
+        <form id="bb-ai-form" class="bb-ai-form">
+          <div class="bb-ai-input-row">
+            <textarea id="bb-ai-input" class="bb-ai-input" rows="2" placeholder="Ask a doubt, or highlight text in the PDF..." maxlength="2400"></textarea>
+            <div class="bb-ai-input-actions">
+              <button type="button" id="bb-ai-scan-disabled-btn" class="bb-ai-scan-btn" disabled title="Image scanning &amp; OCR are disabled during initial launch (Phase 3)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                <span>Scan (Off)</span>
+              </button>
+              <button type="submit" id="bb-ai-send-btn" class="bb-ai-send-btn" aria-label="Send question">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                <span>Send</span>
+              </button>
+            </div>
+          </div>
+          <div class="bb-ai-meta-row">
+            <span id="bb-ai-word-count" class="bb-ai-word-count">0 / 300 words</span>
+            <span class="bb-ai-disclaimer">Free tier • Avoid sharing personal info</span>
+          </div>
+        </form>
+      </div>
+    </aside>
   </div>
 
   <script defer src="../js/config.js"></script>
@@ -216,6 +310,9 @@
   <script defer src="../js/services/storage.js"></script>
   <script defer src="../js/utils/ui.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
+  <script defer src="../js/mathjax-config.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js" integrity="sha384-AHAnt9ZhGeHIrydA1Kp1L7FN+2UosbF7RQg6C+9Is/a7kDpQ1684C2iH2VWil6r4" crossorigin="anonymous"></script>
+  <script defer src="../js/utils/ai-assistant.js"></script>
   <script defer src="../js/pages/viewer.js"></script>
 </body>
 </html>

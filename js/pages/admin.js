@@ -229,6 +229,7 @@ const Admin = (function () {
       quiz: 'Quiz Question Bank Management',
       messages: 'Student Messages & Support Inbox',
       'study-tabs': 'Manage Study Tabs',
+      'ai-assistant': 'AI Study Assistant Controls & Quota',
       uploads: 'Upload Manager (Storage)',
       preview: 'Student Viewer Simulator'
     };
@@ -242,6 +243,7 @@ const Admin = (function () {
     if (tabKey === 'quiz') loadQuizQuestions();
     if (tabKey === 'messages') loadContactMessages();
     if (tabKey === 'study-tabs') loadStudyTabs();
+    if (tabKey === 'ai-assistant') loadAiUsageDashboard();
     if (tabKey === 'preview') updatePreview();
   }
 
@@ -2240,6 +2242,138 @@ const Admin = (function () {
         if (saveBtn) saveBtn.disabled = false;
       }
     });
+
+    // AI Study Assistant settings form & cooldown controls
+    document.getElementById('admin-ai-refresh-btn')?.addEventListener('click', loadAiUsageDashboard);
+
+    document.getElementById('admin-ai-clear-cooldown-btn')?.addEventListener('click', async () => {
+      try {
+        await DbService.saveAdminAiSettings({
+          is_enabled: document.getElementById('ai-setting-enabled')?.checked !== false,
+          daily_user_limit: document.getElementById('ai-setting-user-limit')?.value,
+          daily_global_limit: document.getElementById('ai-setting-global-limit')?.value,
+          max_input_words: document.getElementById('ai-setting-max-words')?.value,
+          max_output_tokens: document.getElementById('ai-setting-max-tokens')?.value,
+          clearCooldown: true
+        });
+        UI.showToast('Provider cooldown cleared.', 'success');
+        await loadAiUsageDashboard();
+      } catch (err) {
+        UI.showToast('Failed to clear cooldown: ' + err.message, 'error');
+      }
+    });
+
+    document.getElementById('admin-ai-settings-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const saveBtn = document.getElementById('save-ai-settings-btn');
+      if (saveBtn) saveBtn.disabled = true;
+      try {
+        await DbService.saveAdminAiSettings({
+          is_enabled: document.getElementById('ai-setting-enabled')?.checked !== false,
+          daily_user_limit: document.getElementById('ai-setting-user-limit')?.value,
+          daily_global_limit: document.getElementById('ai-setting-global-limit')?.value,
+          max_input_words: document.getElementById('ai-setting-max-words')?.value,
+          max_output_tokens: document.getElementById('ai-setting-max-tokens')?.value
+        });
+        UI.showToast('AI Study Assistant settings saved!', 'success');
+        await loadAiUsageDashboard();
+      } catch (err) {
+        UI.showToast('Failed to save AI settings: ' + err.message, 'error');
+      } finally {
+        if (saveBtn) saveBtn.disabled = false;
+      }
+    });
+  }
+
+  /* ==========================================================================
+     Tab 9B: AI Study Assistant Settings & Quota Dashboard
+     ========================================================================== */
+  async function loadAiUsageDashboard() {
+    const alertBox = document.getElementById('ai-migration-alert');
+    const historyTbody = document.getElementById('admin-ai-history-tbody');
+    const cooldownBanner = document.getElementById('ai-cooldown-banner');
+    const cooldownDetail = document.getElementById('ai-cooldown-detail');
+
+    try {
+      const summary = await DbService.getAdminAiUsageSummary();
+      const st = summary?.settings || {};
+      const today = summary?.today || {};
+
+      if (alertBox) {
+        alertBox.style.display = summary?._schemaMissing ? 'block' : 'none';
+      }
+
+      const enabledChk = document.getElementById('ai-setting-enabled');
+      const userLimitIn = document.getElementById('ai-setting-user-limit');
+      const globalLimitIn = document.getElementById('ai-setting-global-limit');
+      const maxWordsIn = document.getElementById('ai-setting-max-words');
+      const maxTokensIn = document.getElementById('ai-setting-max-tokens');
+
+      if (enabledChk) enabledChk.checked = st.is_enabled !== false;
+      if (userLimitIn) userLimitIn.value = Number(st.daily_user_limit) || 3;
+      if (globalLimitIn) globalLimitIn.value = Number(st.daily_global_limit) || 30;
+      if (maxWordsIn) maxWordsIn.value = Number(st.max_input_words) || 300;
+      if (maxTokensIn) maxTokensIn.value = Number(st.max_output_tokens) || 700;
+
+      const reqEl = document.getElementById('ai-stat-today-requests');
+      const stuEl = document.getElementById('ai-stat-active-students');
+      const tokEl = document.getElementById('ai-stat-tokens-today');
+      const statusEl = document.getElementById('ai-stat-status-text');
+
+      const globalLimit = Number(st.daily_global_limit) || 30;
+      const globalUsed = Number(today.global_used) || 0;
+      const totalTokensToday = (Number(today.approx_tokens_in) || 0) + (Number(today.approx_tokens_out) || 0);
+      const cooldownUntil = st.global_cooldown_until ? new Date(st.global_cooldown_until) : null;
+      const cooldownActive = Boolean(cooldownUntil && cooldownUntil.getTime() > Date.now());
+
+      if (reqEl) reqEl.textContent = `${globalUsed} / ${globalLimit}`;
+      if (stuEl) stuEl.textContent = String(Number(today.active_students) || 0);
+      if (tokEl) tokEl.textContent = totalTokensToday.toLocaleString();
+
+      if (statusEl) {
+        if (st.is_enabled === false) {
+          statusEl.textContent = 'Disabled';
+          statusEl.style.color = 'var(--danger-600)';
+        } else if (cooldownActive) {
+          statusEl.textContent = 'Cooldown';
+          statusEl.style.color = 'var(--warning-600)';
+        } else if (globalUsed >= globalLimit) {
+          statusEl.textContent = 'Daily Cap Hit';
+          statusEl.style.color = 'var(--warning-600)';
+        } else {
+          statusEl.textContent = 'Active';
+          statusEl.style.color = 'var(--success-600)';
+        }
+      }
+
+      if (cooldownBanner && cooldownDetail) {
+        cooldownBanner.style.display = cooldownActive ? 'flex' : 'none';
+        if (cooldownActive) {
+          cooldownDetail.textContent = `Paused until ${cooldownUntil.toLocaleTimeString()} — ${st.last_quota_error_message || 'Gemini free-tier quota reached.'}`;
+        }
+      }
+
+      if (historyTbody) {
+        const days = Array.isArray(summary?.recent_days) ? summary.recent_days : [];
+        if (days.length === 0) {
+          historyTbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:1.5rem;">No AI requests recorded in the last 7 days.</td></tr>';
+        } else {
+          historyTbody.innerHTML = days.map(d => `
+            <tr>
+              <td style="font-weight:600;">${UI.escapeHtml(d.usage_date)}</td>
+              <td>${Number(d.requests) || 0}</td>
+              <td>${Number(d.students) || 0}</td>
+              <td>${(Number(d.tokens_in) || 0).toLocaleString()}</td>
+              <td>${(Number(d.tokens_out) || 0).toLocaleString()}</td>
+            </tr>
+          `).join('');
+        }
+      }
+    } catch (err) {
+      if (historyTbody) {
+        historyTbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--danger-500);padding:1.5rem;">Failed to load AI usage: ${UI.escapeHtml(err.message)}</td></tr>`;
+      }
+    }
   }
 
   /* ==========================================================================

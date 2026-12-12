@@ -325,6 +325,22 @@ const AuthService = (function () {
   }
 
   /**
+   * Retrieve current Supabase JWT access token for authenticated server API calls
+   */
+  async function getAccessToken() {
+    if (bridge.isLive()) {
+      try {
+        const { data, error } = await bridge.client.auth.getSession();
+        if (error) return null;
+        return data?.session?.access_token || null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /**
    * Listen to auth state transitions
    */
   function onAuthStateChange(callback) {
@@ -347,6 +363,7 @@ const AuthService = (function () {
     signOut,
     resetPassword,
     getCurrentUser,
+    getAccessToken,
     hasUserSessionSync,
     checkIsAdmin,
     requireUserAuth,

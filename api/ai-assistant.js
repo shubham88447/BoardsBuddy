@@ -1,0 +1,497 @@
+/**
+ * BoardsBuddy AI Study Assistant - Vercel Serverless Function (/api/ai-assistant)
+ *
+ * Security & Cost Architecture (Zero-Paid Free-Tier Only):
+ * - Keeps GEMINI_API_KEY and SUPABASE_SERVICE_ROLE_KEY strictly server-side.
+ * - Verifies Supabase Auth JWT before accessing usage or calling Gemini.
+ * - Rejects vision/image payloads while image scanning is disabled.
+ * - Strips accidental PII before constructing prompts.
+ * - Atomically checks/increments per-student (default 3/day) and global limits via Supabase RPC.
+ * - Uses only configurable Gemini free-tier models with zero auto-retries and zero paid fallbacks.
+ */
+
+const MAX_BODY_BYTES = 24 * 1024;
+const GEMINI_TIMEOUT_MS = 22000;
+const QUOTA_EXHAUSTED_MESSAGE = 'AI Assistance has reached its current free usage limit. Please try again later.';
+
+function countWords(text) {
+  const clean = String(text || '').trim();
+  if (!clean) return 0;
+  return clean.split(/\s+/).filter(Boolean).length;
+}
+
+function scrubPII(text) {
+  return String(text || '')
+    // Redact email addresses
+    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[email-removed]')
+    // Redact 10+ digit phone-like sequences
+    .replace(/(?:\+?\d[\d\s\-()]{8,}\d)/g, '[number-removed]');
+}
+
+function sanitizeShortText(value, maxLen = 140) {
+  return scrubPII(String(value || '').replace(/[\r\n\t]+/g, ' ').trim()).slice(0, maxLen);
+}
+
+function sendJson(res, statusCode, payload) {
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, private');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.end(JSON.stringify(payload));
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    if (req.body && typeof req.body === 'object') {
+      resolve(req.body);
+      return;
+    }
+
+    let size = 0;
+    const chunks = [];
+
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        const err = new Error('Request payload too large.');
+        err.statusCode = 413;
+        reject(err);
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8').trim();
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        const err = new Error('Invalid JSON request body.');
+        err.statusCode = 400;
+        reject(err);
+      }
+    });
+
+    req.on('error', (err) => reject(err));
+  });
+}
+
+function getServerConfig() {
+  const supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const geminiApiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const rawModel = (process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite').trim();
+  const geminiModel = rawModel.replace(/[^a-zA-Z0-9._-]/g, '') || 'gemini-2.5-flash-lite';
+
+  return {
+    supabaseUrl,
+    serviceRoleKey,
+    geminiApiKey,
+    geminiModel
+  };
+}
+
+async function verifySupabaseUser(accessToken, cfg) {
+  const resp = await fetch(`${cfg.supabaseUrl}/auth/v1/user`, {
+    method: 'GET',
+    headers: {
+      apikey: cfg.serviceRoleKey,
+      Authorization: `Bearer ${accessToken}`
+    }
+  });
+
+  if (!resp.ok) {
+    return null;
+  }
+
+  const user = await resp.json().catch(() => null);
+  if (!user || !user.id) return null;
+  return { id: user.id };
+}
+
+async function callSupabaseRpc(fnName, params, cfg, userJwt = null) {
+  const headers = {
+    'Content-Type': 'application/json',
+    apikey: cfg.serviceRoleKey
+  };
+  // Legacy service_role keys are JWTs (eyJ...); modern sb_secret_ keys must NOT be sent as Bearer tokens
+  if (userJwt) {
+    headers.Authorization = `Bearer ${userJwt}`;
+  } else if (!cfg.serviceRoleKey.startsWith('sb_secret_')) {
+    headers.Authorization = `Bearer ${cfg.serviceRoleKey}`;
+  }
+
+  const resp = await fetch(`${cfg.supabaseUrl}/rest/v1/rpc/${fnName}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(params || {})
+  });
+
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    const err = new Error(data?.message || data?.hint || `Database RPC ${fnName} failed (${resp.status}).`);
+    err.statusCode = resp.status;
+    throw err;
+  }
+  return data;
+}
+
+function buildSystemPrompt({ language, context }) {
+  const langInstruction = language === 'hinglish'
+    ? 'Respond in clear, friendly Hinglish (natural conversational Hindi written in Roman script combined with accurate English scientific/mathematical terms and formulas).'
+    : 'Respond in clear, simple, student-friendly English.';
+
+  const contextLines = [];
+  if (context.board) contextLines.push(`Board: ${context.board}`);
+  if (context.className) contextLines.push(`Class/Grade: ${context.className}`);
+  if (context.subject) contextLines.push(`Subject: ${context.subject}`);
+  if (context.chapter) contextLines.push(`Chapter: ${context.chapter}`);
+  if (context.title) contextLines.push(`Study Material Title: ${context.title}`);
+  if (context.pageNumber) contextLines.push(`Current PDF Page: ${context.pageNumber}`);
+
+  return [
+    'You are the BoardsBuddy AI Study Assistant helping school board students understand their study materials.',
+    langInstruction,
+    'Strict Accuracy & Pedagogical Rules:',
+    '1. Match the explanation depth to the student\'s class level when provided.',
+    '2. For mathematics, physics, chemistry numericals, and formulas: show calculations clearly step by step, wrap inline formulas in $...$ and block formulas in $$...$$, and preserve exact units and terminology.',
+    '3. Keep answers focused, well-structured (short headings or bullet points), and exam-oriented where helpful.',
+    '4. NEVER fabricate textbook page numbers, syllabus claims, or quote passages that were not provided.',
+    '5. Clearly distinguish between explanations derived directly from a selected PDF excerpt versus general conceptual knowledge.',
+    '6. If the student\'s question or excerpt lacks essential data (e.g., missing numbers, diagram labels, or incomplete expression), explicitly say what is missing and ask for clarification instead of guessing.',
+    contextLines.length ? `Available Study Context:\n${contextLines.join('\n')}` : 'Available Study Context: General board exam preparation.'
+  ].join('\n\n');
+}
+
+function sanitizeHistory(rawHistory) {
+  if (!Array.isArray(rawHistory)) return [];
+  return rawHistory
+    .slice(-4)
+    .filter(item => item && (item.role === 'user' || item.role === 'model') && typeof item.text === 'string' && item.text.trim())
+    .map(item => ({
+      role: item.role,
+      parts: [{ text: scrubPII(item.text.trim()).slice(0, 900) }]
+    }));
+}
+
+async function handleGetStatus(req, res, user, cfg) {
+  try {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.slice(7).trim();
+    const status = await callSupabaseRpc('get_my_ai_quota_status', {}, cfg, token);
+    return sendJson(res, 200, {
+      ok: true,
+      model: cfg.geminiModel,
+      status: status || {}
+    });
+  } catch (err) {
+    console.error('[AI Assistant GET] Failed to load quota status:', err.message);
+    return sendJson(res, 503, {
+      ok: false,
+      error: 'Unable to check AI Study Assistant availability right now.'
+    });
+  }
+}
+
+async function handleAskQuestion(req, res, user, cfg) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+  }
+
+  // Explicitly block image/vision payloads while image scanning is disabled
+  if (body.imageData || body.imageBase64 || body.imageUrl || body.scanImage) {
+    return sendJson(res, 403, {
+      ok: false,
+      reason: 'vision_disabled',
+      error: 'Image scanning and vision assistance are currently disabled.'
+    });
+  }
+
+  const rawQuestion = scrubPII(String(body.question || '').trim());
+  const rawSelectedText = scrubPII(String(body.selectedText || '').trim());
+
+  if (!rawQuestion) {
+    return sendJson(res, 400, {
+      ok: false,
+      reason: 'empty_question',
+      error: 'Please type a question or choose a quick action before sending.'
+    });
+  }
+
+  const questionWords = countWords(rawQuestion);
+  const selectedWords = countWords(rawSelectedText);
+  const totalInputWords = questionWords + selectedWords;
+
+  if (totalInputWords > 300) {
+    return sendJson(res, 400, {
+      ok: false,
+      reason: 'word_limit_exceeded',
+      wordCount: totalInputWords,
+      maxWords: 300,
+      error: `Input is too long (${totalInputWords} words). Please keep your question and selected PDF text within 300 words total.`
+    });
+  }
+
+  const language = body.language === 'hinglish' ? 'hinglish' : 'english';
+  const rawCtx = body.context && typeof body.context === 'object' ? body.context : {};
+  const cleanContext = {
+    board: sanitizeShortText(rawCtx.board, 100),
+    className: sanitizeShortText(rawCtx.className, 80),
+    subject: sanitizeShortText(rawCtx.subject, 100),
+    chapter: sanitizeShortText(rawCtx.chapter, 140),
+    title: sanitizeShortText(rawCtx.title, 160),
+    pageNumber: Number.isInteger(Number(rawCtx.pageNumber)) && Number(rawCtx.pageNumber) > 0
+      ? Number(rawCtx.pageNumber)
+      : null
+  };
+
+  // Atomically verify global kill switch, global quota & per-student 3/day limit in PostgreSQL
+  let quota;
+  try {
+    quota = await callSupabaseRpc('consume_ai_quota', { p_user_id: user.id }, cfg);
+  } catch (err) {
+    console.error('[AI Assistant] Quota check failed:', err.message);
+    return sendJson(res, 503, {
+      ok: false,
+      reason: 'quota_service_unavailable',
+      error: 'AI Study Assistant quota service is temporarily unavailable. Please try again shortly.'
+    });
+  }
+
+  if (!quota || quota.allowed !== true) {
+    const reason = quota?.reason || 'quota_blocked';
+    const status = reason === 'disabled' ? 503 : 429;
+    return sendJson(res, status, {
+      ok: false,
+      reason,
+      usage: quota
+        ? {
+            used: quota.user_used ?? 0,
+            limit: quota.user_limit ?? 3,
+            remaining: quota.user_remaining ?? 0
+          }
+        : null,
+      error: quota?.message || QUOTA_EXHAUSTED_MESSAGE
+    });
+  }
+
+  // Enforce admin-configured max_input_words if stricter
+  const maxAllowedWords = Number(quota.max_input_words) || 300;
+  if (totalInputWords > maxAllowedWords) {
+    await callSupabaseRpc('refund_ai_quota', { p_user_id: user.id }, cfg).catch(() => {});
+    return sendJson(res, 400, {
+      ok: false,
+      reason: 'word_limit_exceeded',
+      wordCount: totalInputWords,
+      maxWords: maxAllowedWords,
+      usage: {
+        used: Math.max(0, (quota.user_used || 1) - 1),
+        limit: quota.user_limit || 3,
+        remaining: Math.min(quota.user_limit || 3, (quota.user_remaining || 0) + 1)
+      },
+      error: `Input exceeds the ${maxAllowedWords}-word limit (${totalInputWords} words sent).`
+    });
+  }
+
+  // Construct Gemini Free-Tier REST request (zero retries on quota errors, zero paid fallback)
+  const historyContents = sanitizeHistory(body.history);
+  const currentUserTurn = rawSelectedText
+    ? `Selected PDF Excerpt (Page ${cleanContext.pageNumber || 'N/A'}):\n"""\n${rawSelectedText}\n"""\n\nStudent Question:\n${rawQuestion}`
+    : rawQuestion;
+
+  const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.geminiModel)}:generateContent`;
+  const maxOutputTokens = Math.min(Math.max(Number(quota.max_output_tokens) || 700, 128), 1500);
+
+  const controller = new AbortController();
+  const timeoutHandle = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+
+  let geminiResp;
+  let geminiData = null;
+
+  try {
+    geminiResp = await fetch(geminiEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': cfg.geminiApiKey
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: buildSystemPrompt({ language, context: cleanContext }) }]
+        },
+        contents: [
+          ...historyContents,
+          { role: 'user', parts: [{ text: currentUserTurn }] }
+        ],
+        generationConfig: {
+          temperature: 0.35,
+          maxOutputTokens
+        }
+      })
+    });
+
+    geminiData = await geminiResp.json().catch(() => null);
+  } catch (networkErr) {
+    clearTimeout(timeoutHandle);
+    await callSupabaseRpc('refund_ai_quota', { p_user_id: user.id }, cfg).catch(() => {});
+    const isTimeout = networkErr?.name === 'AbortError';
+    return sendJson(res, 504, {
+      ok: false,
+      reason: isTimeout ? 'timeout' : 'network_error',
+      usage: {
+        used: Math.max(0, (quota.user_used || 1) - 1),
+        limit: quota.user_limit || 3,
+        remaining: Math.min(quota.user_limit || 3, (quota.user_remaining || 0) + 1)
+      },
+      error: isTimeout
+        ? 'The AI response took too long. Please try again with a shorter question.'
+        : 'Network error reaching the AI provider. Please try again.'
+    });
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
+
+  if (!geminiResp.ok) {
+    const errStatus = geminiResp.status;
+    const providerStatus = String(geminiData?.error?.status || '');
+    const providerMsg = String(geminiData?.error?.message || '').slice(0, 200);
+    const isQuotaError =
+      errStatus === 429 ||
+      providerStatus === 'RESOURCE_EXHAUSTED' ||
+      /quota|rate limit|resource exhausted/i.test(providerMsg);
+
+    // Refund the reservation slot cleanly on transient failure so student isn't penalized for server errors
+    await callSupabaseRpc('refund_ai_quota', { p_user_id: user.id }, cfg).catch(() => {});
+
+    if (isQuotaError) {
+      // Protect free tier globally: pause requests for 15 minutes with zero auto-retries or paid fallback
+      await callSupabaseRpc(
+        'trip_ai_global_cooldown',
+        { p_minutes: 15, p_reason: providerMsg || 'Gemini 429 RESOURCE_EXHAUSTED' },
+        cfg
+      ).catch(() => {});
+
+      return sendJson(res, 429, {
+        ok: false,
+        reason: 'provider_quota',
+        usage: {
+          used: Math.max(0, (quota.user_used || 1) - 1),
+          limit: quota.user_limit || 3,
+          remaining: Math.min(quota.user_limit || 3, (quota.user_remaining || 0) + 1)
+        },
+        error: QUOTA_EXHAUSTED_MESSAGE
+      });
+    }
+
+    console.error('[AI Assistant] Gemini non-quota error:', errStatus, providerStatus);
+    return sendJson(res, 502, {
+      ok: false,
+      reason: 'provider_error',
+      usage: {
+        used: Math.max(0, (quota.user_used || 1) - 1),
+        limit: quota.user_limit || 3,
+        remaining: Math.min(quota.user_limit || 3, (quota.user_remaining || 0) + 1)
+      },
+      error: 'AI Study Assistant could not generate a response right now. Please try again later.'
+    });
+  }
+
+  const candidate = geminiData?.candidates?.[0];
+  const answerText = (candidate?.content?.parts || [])
+    .map(p => (typeof p?.text === 'string' ? p.text : ''))
+    .join('\n')
+    .trim();
+
+  if (!answerText) {
+    const finishReason = candidate?.finishReason || 'EMPTY';
+    await callSupabaseRpc('refund_ai_quota', { p_user_id: user.id }, cfg).catch(() => {});
+    return sendJson(res, 422, {
+      ok: false,
+      reason: 'empty_response',
+      usage: {
+        used: Math.max(0, (quota.user_used || 1) - 1),
+        limit: quota.user_limit || 3,
+        remaining: Math.min(quota.user_limit || 3, (quota.user_remaining || 0) + 1)
+      },
+      error: finishReason === 'SAFETY'
+        ? 'Could not answer this query due to safety filters. Please rephrase as an academic question.'
+        : 'AI returned an empty answer. Please try rephrasing your question.'
+    });
+  }
+
+  const tokensIn = Number(geminiData?.usageMetadata?.promptTokenCount) || Math.ceil(currentUserTurn.length / 4);
+  const tokensOut = Number(geminiData?.usageMetadata?.candidatesTokenCount) || Math.ceil(answerText.length / 4);
+
+  // Record token usage asynchronously (non-blocking)
+  callSupabaseRpc('record_ai_usage_metrics', {
+    p_user_id: user.id,
+    p_tokens_in: tokensIn,
+    p_tokens_out: tokensOut
+  }, cfg).catch(() => {});
+
+  return sendJson(res, 200, {
+    ok: true,
+    answer: answerText,
+    model: cfg.geminiModel,
+    usage: {
+      used: quota.user_used,
+      limit: quota.user_limit,
+      remaining: quota.user_remaining
+    }
+  });
+}
+
+async function handler(req, res) {
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return sendJson(res, 405, { ok: false, error: 'Method not allowed.' });
+  }
+
+  const cfg = getServerConfig();
+  if (!cfg.supabaseUrl || !cfg.serviceRoleKey || !cfg.geminiApiKey) {
+    return sendJson(res, 503, {
+      ok: false,
+      reason: 'not_configured',
+      error: 'AI Study Assistant is not configured yet. Administrator must set server environment variables.'
+    });
+  }
+
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ') || authHeader.length < 20) {
+    return sendJson(res, 401, {
+      ok: false,
+      reason: 'unauthenticated',
+      error: 'Please sign in to use the BoardsBuddy AI Study Assistant.'
+    });
+  }
+
+  const accessToken = authHeader.slice(7).trim();
+  const user = await verifySupabaseUser(accessToken, cfg).catch(() => null);
+  if (!user) {
+    return sendJson(res, 401, {
+      ok: false,
+      reason: 'invalid_session',
+      error: 'Your session has expired. Please sign in again to continue using AI Assistant.'
+    });
+  }
+
+  if (req.method === 'GET') {
+    return handleGetStatus(req, res, user, cfg);
+  }
+  return handleAskQuestion(req, res, user, cfg);
+}
+
+handler._internals = {
+  countWords,
+  scrubPII,
+  sanitizeShortText,
+  buildSystemPrompt,
+  sanitizeHistory,
+  QUOTA_EXHAUSTED_MESSAGE
+};
+
+module.exports = handler;

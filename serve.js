@@ -31,9 +31,21 @@ const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8'
 };
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const parsedUrl = url.parse(req.url);
   let pathname = decodeURIComponent(parsedUrl.pathname);
+
+  // Route local /api/ai-assistant requests to the serverless handler during local dev
+  if (pathname === '/api/ai-assistant') {
+    try {
+      const handler = require('./api/ai-assistant');
+      await handler(req, res);
+    } catch (apiErr) {
+      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: apiErr.message || 'Local API handler error' }));
+    }
+    return;
+  }
 
   // Normalize root path
   if (pathname === '/' || pathname === '') {

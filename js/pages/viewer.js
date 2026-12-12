@@ -33,7 +33,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   const formattedContentArea = document.getElementById('formatted-content-area');
 
   const pdfSection = document.getElementById('pdf-viewer-section');
+  const pdfPageWrapper = document.getElementById('pdf-page-wrapper');
   const pdfCanvas = document.getElementById('pdf-canvas');
+  const pdfTextLayer = document.getElementById('pdf-text-layer');
   const pdfContainer = document.getElementById('pdf-canvas-container');
   const pdfError = document.getElementById('pdf-error');
 
@@ -41,9 +43,26 @@ document.addEventListener('DOMContentLoaded', async () => {
   let pdfPageNumber = 1;
   let pdfScale = 1;
   let pdfRenderTask = null;
+  let pdfTextLayerTask = null;
   let pdfLoadTask = null;
   let pdfRenderId = 0;
   let pdfResizeTimer;
+  let activeStudyContext = {
+    board: '',
+    className: '',
+    subject: '',
+    chapter: '',
+    title: ''
+  };
+
+  if (window.AiAssistant && typeof window.AiAssistant.init === 'function') {
+    window.AiAssistant.init({
+      getStudyContext: () => ({
+        ...activeStudyContext,
+        pageNumber: pdfDocument ? pdfPageNumber : null
+      })
+    });
+  }
 
   const prevBtn = document.getElementById('prev-chapter-btn');
   const nextBtn = document.getElementById('next-chapter-btn');
@@ -70,6 +89,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       pdfRenderTask = null;
     }
 
+    if (pdfTextLayerTask) {
+      try {
+        pdfTextLayerTask.cancel();
+      } catch (_) {}
+      pdfTextLayerTask = null;
+    }
+
     try {
       const page = await pdfDocument.getPage(pdfPageNumber);
 
@@ -78,6 +104,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       const viewport = page.getViewport({ scale: pdfScale });
       const context = pdfCanvas.getContext('2d');
       const outputScale = window.devicePixelRatio || 1;
+
+      if (pdfPageWrapper) {
+        pdfPageWrapper.style.width = `${viewport.width}px`;
+        pdfPageWrapper.style.height = `${viewport.height}px`;
+      }
 
       pdfCanvas.width = Math.floor(viewport.width * outputScale);
       pdfCanvas.height = Math.floor(viewport.height * outputScale);
@@ -93,6 +124,37 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
 
       await pdfRenderTask.promise;
+
+      if (renderId !== pdfRenderId) return;
+
+      if (pdfTextLayer && window.pdfjsLib && typeof window.pdfjsLib.renderTextLayer === 'function') {
+        try {
+          pdfTextLayer.innerHTML = '';
+          pdfTextLayer.style.width = `${viewport.width}px`;
+          pdfTextLayer.style.height = `${viewport.height}px`;
+          pdfTextLayer.style.setProperty('--scale-factor', String(viewport.scale));
+
+          const textContentSource = typeof page.streamTextContent === 'function'
+            ? page.streamTextContent()
+            : await page.getTextContent();
+
+          if (renderId === pdfRenderId) {
+            pdfTextLayerTask = window.pdfjsLib.renderTextLayer({
+              textContentSource,
+              container: pdfTextLayer,
+              viewport,
+              textDivs: []
+            });
+            await pdfTextLayerTask.promise;
+          }
+        } catch (textErr) {
+          if (textErr?.name !== 'AbortException' && textErr?.name !== 'RenderingCancelledException') {
+            console.warn('PDF text layer warning:', textErr);
+          }
+        } finally {
+          pdfTextLayerTask = null;
+        }
+      }
 
       if (renderId !== pdfRenderId) return;
 
@@ -133,6 +195,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
 
       pdfError?.classList.add('hidden');
+      window.AiAssistant?.refreshStudyContextPill?.();
     } catch (error) {
       if (error?.name !== 'RenderingCancelledException') {
         console.error('PDF rendering error:', error);
@@ -236,10 +299,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     pdfContainer.addEventListener('click', async (e) => {
-      // Don't trigger if clicked on buttons, toolbar, or links
-      if (e.target.closest('.pdf-float-nav') || e.target.closest('.pdf-toolbar') || e.target.closest('a') || e.target.closest('button')) {
+      // Don't trigger if clicked on buttons, toolbar, links, or Ask AI chip
+      if (e.target.closest('.pdf-float-nav') || e.target.closest('.pdf-toolbar') || e.target.closest('.bb-selection-ask-btn') || e.target.closest('a') || e.target.closest('button')) {
         return;
       }
+
+      // Preserve highlighted text selection instead of flipping the page
+      const selectedStr = window.getSelection ? String(window.getSelection().toString() || '').trim() : '';
+      if (selectedStr) return;
 
       // Ignore drag/selection gestures
       const moveDistance = Math.hypot(e.clientX - clickPointerStartX, e.clientY - clickPointerStartY);
@@ -338,8 +405,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       e.preventDefault();
       toggleFullViewMode();
     }
-    // Exit Full View Mode with 'Escape'
-    else if (e.key === 'Escape' && pdfSection?.classList.contains('full-view-mode')) {
+    // Exit Full View Mode with 'Escape' when AI panel is closed
+    else if (e.key === 'Escape' && !document.body.classList.contains('bb-ai-open') && pdfSection?.classList.contains('full-view-mode')) {
       e.preventDefault();
       toggleFullViewMode(false);
     }
@@ -423,12 +490,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // Re-render when the viewport changes
+  // Re-render when the viewport changes or AI side drawer resizes desktop pane
   window.addEventListener('resize', () => {
     if (!pdfDocument) return;
 
     clearTimeout(pdfResizeTimer);
     pdfResizeTimer = setTimeout(() => renderPdfPage(), 150);
+  });
+
+  window.addEventListener('bb-ai-panel-toggle', () => {
+    if (!pdfDocument || !pdfContainer || window.innerWidth < 960) return;
+    setTimeout(async () => {
+      try {
+        const page = await pdfDocument.getPage(pdfPageNumber);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const availableWidth = Math.max(260, pdfContainer.clientWidth - 32);
+        pdfScale = Math.max(0.5, Math.min(availableWidth / baseViewport.width, 3));
+        await renderPdfPage();
+      } catch (_) {}
+    }, 240);
   });
 
   // Mobile sidebar
@@ -734,6 +814,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const currentSubject = await DbService.getSubjectById(subjectId);
     const subjectChapters = await DbService.getChapters(subjectId);
+    const selectionCtx = await (DbService.getActiveSelectionContext ? DbService.getActiveSelectionContext() : Promise.resolve({}));
 
     const isPyq = contentType === 'pyq' || currentResource?.type === 'pyq';
 
@@ -872,6 +953,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       resourceTitle.textContent = currentResource.title || 'Study Resource';
       resourceDesc.textContent = currentResource.description || '';
 
+      activeStudyContext = {
+        board: currentResource.boards?.name || currentResource.boards?.code || selectionCtx?.boardName || '',
+        className: selectionCtx?.className || '',
+        subject: currentSubject?.name || '',
+        chapter: currentChapter ? `Ch ${currentChapter.chapter_number}: ${currentChapter.title}` : '',
+        title: currentResource.title || ''
+      };
+      window.AiAssistant?.refreshStudyContextPill?.();
+
       if (yearBadge) {
         const badges = [];
         if (currentResource.boards?.code) badges.push(currentResource.boards.code);
@@ -918,6 +1008,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       // Load PDF with PDF.js (handles Supabase Storage, private access, and external CORS fallbacks)
       await loadPdfDocument(currentResource);
     } else if (currentChapter) {
+      activeStudyContext = {
+        board: selectionCtx?.boardName || '',
+        className: selectionCtx?.className || '',
+        subject: currentSubject?.name || '',
+        chapter: `Ch ${currentChapter.chapter_number}: ${currentChapter.title}`,
+        title: `${currentChapter.title} (${contentType.replaceAll('_', ' ')})`
+      };
+      window.AiAssistant?.refreshStudyContextPill?.();
+
       // Empty / Coming Soon state
       resourceTitle.textContent =
         `${currentChapter.title} — ${contentType.toUpperCase().replaceAll('_', ' ')}`;
