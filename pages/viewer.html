@@ -17,10 +17,10 @@
   <script src="../js/theme-init.js" blocking="render"></script>
 
   
-  <link rel="stylesheet" href="../css/variables.css">
-  <link rel="stylesheet" href="../css/base.css">
-  <link rel="stylesheet" href="../css/layout.css">
-  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/variables.css?v=20261213">
+  <link rel="stylesheet" href="../css/base.css?v=20261213">
+  <link rel="stylesheet" href="../css/layout.css?v=20261213">
+  <link rel="stylesheet" href="../css/components.css?v=20261213">
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
 </head>
@@ -210,23 +210,7 @@
       </div>
     </main>
 
-    <!-- Floating Selection "Ask AI" Chip -->
-    <button type="button" id="bb-selection-ask-btn" class="bb-selection-ask-btn hidden" aria-label="Ask AI about selected text">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M5 19l1-2.5L8.5 15.5 6 14.5 5 12l-1 2.5L1.5 15.5 4 16.5 5 19z"/></svg>
-      <span>Ask AI</span>
-    </button>
-
-    <!-- Floating AI Study Assistant Launcher (Visible while reading) -->
-    <button type="button" id="bb-ai-fab" class="bb-ai-fab" aria-label="Open BoardsBuddy AI Study Assistant" aria-expanded="false" aria-controls="bb-ai-panel" title="Open AI Study Assistant">
-      <span class="bb-ai-fab-icon" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l1.8 4.4L18.2 9.2l-4.4 1.8L12 15.4l-1.8-4.4L5.8 9.2l4.4-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/><path d="M5 16l.7 1.6L7.3 18.3l-1.6.7L5 20.6l-.7-1.6L2.7 18.3l1.6-.7L5 16z"/></svg>
-      </span>
-      <span class="bb-ai-fab-label">Ask AI</span>
-      <span id="bb-ai-fab-badge" class="bb-ai-fab-badge hidden" aria-hidden="true">Text ready</span>
-    </button>
-
-    <!-- AI Study Assistant Side Panel (Desktop) / Bottom Drawer (Mobile) -->
-    <div id="bb-ai-backdrop" class="bb-ai-backdrop hidden" aria-hidden="true"></div>
+    <!-- AI Study Assistant Side Panel (Desktop docked flex column / Mobile bottom drawer) -->
     <aside id="bb-ai-panel" class="bb-ai-panel hidden" role="dialog" aria-modal="false" aria-labelledby="bb-ai-panel-title">
       <div class="bb-ai-header">
         <div class="bb-ai-brand">
@@ -302,17 +286,33 @@
     </aside>
   </div>
 
-  <script defer src="../js/config.js"></script>
-  <script defer src="../js/data/mock-seed.js"></script>
-  <script defer src="../js/supabase-client.js"></script>
-  <script defer src="../js/services/auth.js"></script>
-  <script defer src="../js/services/db.js"></script>
-  <script defer src="../js/services/storage.js"></script>
-  <script defer src="../js/utils/ui.js"></script>
+  <!-- Floating Selection "Ask AI" Chip & Launcher (outside flex .viewer-layout) -->
+  <button type="button" id="bb-selection-ask-btn" class="bb-selection-ask-btn hidden" aria-label="Ask AI about selected text">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M5 19l1-2.5L8.5 15.5 6 14.5 5 12l-1 2.5L1.5 15.5 4 16.5 5 19z"/></svg>
+    <span>Ask AI</span>
+  </button>
+
+  <button type="button" id="bb-ai-fab" class="bb-ai-fab" aria-label="Open BoardsBuddy AI Study Assistant" aria-expanded="false" aria-controls="bb-ai-panel" title="Open AI Study Assistant">
+    <span class="bb-ai-fab-icon" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l1.8 4.4L18.2 9.2l-4.4 1.8L12 15.4l-1.8-4.4L5.8 9.2l4.4-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/><path d="M5 16l.7 1.6L7.3 18.3l-1.6.7L5 20.6l-.7-1.6L2.7 18.3l1.6-.7L5 16z"/></svg>
+    </span>
+    <span class="bb-ai-fab-label">Ask AI</span>
+    <span id="bb-ai-fab-badge" class="bb-ai-fab-badge hidden" aria-hidden="true">Text ready</span>
+  </button>
+
+  <div id="bb-ai-backdrop" class="bb-ai-backdrop hidden" aria-hidden="true"></div>
+
+  <script defer src="../js/config.js?v=20261213"></script>
+  <script defer src="../js/data/mock-seed.js?v=20261213"></script>
+  <script defer src="../js/supabase-client.js?v=20261213"></script>
+  <script defer src="../js/services/auth.js?v=20261213"></script>
+  <script defer src="../js/services/db.js?v=20261213"></script>
+  <script defer src="../js/services/storage.js?v=20261213"></script>
+  <script defer src="../js/utils/ui.js?v=20261213"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
-  <script defer src="../js/mathjax-config.js"></script>
+  <script defer src="../js/mathjax-config.js?v=20261213"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js" integrity="sha384-AHAnt9ZhGeHIrydA1Kp1L7FN+2UosbF7RQg6C+9Is/a7kDpQ1684C2iH2VWil6r4" crossorigin="anonymous"></script>
-  <script defer src="../js/utils/ai-assistant.js"></script>
-  <script defer src="../js/pages/viewer.js"></script>
+  <script defer src="../js/utils/ai-assistant.js?v=20261213"></script>
+  <script defer src="../js/pages/viewer.js?v=20261213"></script>
 </body>
 </html>
