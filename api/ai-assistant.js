@@ -78,10 +78,11 @@ function readJsonBody(req) {
 }
 
 function getServerConfig() {
-  const supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  const geminiApiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const rawModel = (process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite').trim();
+  const cleanEnv = (v) => String(v || '').trim().replace(/^["']|["']$/g, '').trim();
+  const supabaseUrl = cleanEnv(process.env.SUPABASE_URL).replace(/\/+$/, '');
+  const serviceRoleKey = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const geminiApiKey = cleanEnv(process.env.GEMINI_API_KEY);
+  const rawModel = cleanEnv(process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite');
   const geminiModel = rawModel.replace(/[^a-zA-Z0-9._-]/g, '') || 'gemini-2.5-flash-lite';
 
   return {
@@ -388,16 +389,45 @@ async function handleAskQuestion(req, res, user, cfg) {
       });
     }
 
-    console.error('[AI Assistant] Gemini non-quota error:', errStatus, providerStatus);
+    let userFacingError = `AI Study Assistant could not generate a response right now (HTTP ${errStatus}).`;
+    if (errStatus === 404) {
+      let availableHint = '';
+      try {
+        const listResp = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+          method: 'GET',
+          headers: { 'x-goog-api-key': cfg.geminiApiKey }
+        });
+        if (listResp.ok) {
+          const listData = await listResp.json().catch(() => null);
+          const flashModels = (listData?.models || [])
+            .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+            .map(m => String(m.name || '').replace(/^models\//, ''))
+            .filter(name => /flash/i.test(name))
+            .slice(0, 6);
+          if (flashModels.length) {
+            availableHint = ` Available Flash models on your key: ${flashModels.join(', ')}.`;
+          }
+        }
+      } catch (_) {}
+      userFacingError = `Model "${cfg.geminiModel}" returned 404 Not Found.${availableHint} Update GEMINI_MODEL in Vercel Environment Variables.`;
+    } else if (errStatus === 400 || errStatus === 403 || errStatus === 401) {
+      const safeDetail = providerMsg.replace(/AIza[0-9A-Za-z_-]{10,}/g, '[redacted-key]');
+      userFacingError = `AI request rejected (HTTP ${errStatus}${providerStatus ? ' ' + providerStatus : ''}): ${safeDetail || 'Check GEMINI_API_KEY and API permissions in Google AI Studio.'}`;
+    }
+
+    console.error('[AI Assistant] Gemini non-quota error:', errStatus, providerStatus, providerMsg);
     return sendJson(res, 502, {
       ok: false,
       reason: 'provider_error',
+      providerHttpStatus: errStatus,
+      providerStatus: providerStatus || null,
+      configuredModel: cfg.geminiModel,
       usage: {
         used: Math.max(0, (quota.user_used || 1) - 1),
         limit: quota.user_limit || 3,
         remaining: Math.min(quota.user_limit || 3, (quota.user_remaining || 0) + 1)
       },
-      error: 'AI Study Assistant could not generate a response right now. Please try again later.'
+      error: userFacingError
     });
   }
 
