@@ -2250,6 +2250,7 @@ const Admin = (function () {
       try {
         await DbService.saveAdminAiSettings({
           is_enabled: document.getElementById('ai-setting-enabled')?.checked !== false,
+          vision_enabled: document.getElementById('ai-setting-vision-enabled')?.checked === true,
           daily_user_limit: document.getElementById('ai-setting-user-limit')?.value,
           daily_global_limit: document.getElementById('ai-setting-global-limit')?.value,
           max_input_words: document.getElementById('ai-setting-max-words')?.value,
@@ -2270,6 +2271,7 @@ const Admin = (function () {
       try {
         await DbService.saveAdminAiSettings({
           is_enabled: document.getElementById('ai-setting-enabled')?.checked !== false,
+          vision_enabled: document.getElementById('ai-setting-vision-enabled')?.checked === true,
           daily_user_limit: document.getElementById('ai-setting-user-limit')?.value,
           daily_global_limit: document.getElementById('ai-setting-global-limit')?.value,
           max_input_words: document.getElementById('ai-setting-max-words')?.value,
@@ -2304,12 +2306,14 @@ const Admin = (function () {
       }
 
       const enabledChk = document.getElementById('ai-setting-enabled');
+      const visionChk = document.getElementById('ai-setting-vision-enabled');
       const userLimitIn = document.getElementById('ai-setting-user-limit');
       const globalLimitIn = document.getElementById('ai-setting-global-limit');
       const maxWordsIn = document.getElementById('ai-setting-max-words');
       const maxTokensIn = document.getElementById('ai-setting-max-tokens');
 
       if (enabledChk) enabledChk.checked = st.is_enabled !== false;
+      if (visionChk) visionChk.checked = st.vision_enabled === true;
       if (userLimitIn) userLimitIn.value = Number(st.daily_user_limit) || 3;
       if (globalLimitIn) globalLimitIn.value = Number(st.daily_global_limit) || 30;
       if (maxWordsIn) maxWordsIn.value = Number(st.max_input_words) || 300;

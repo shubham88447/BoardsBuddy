@@ -2359,7 +2359,7 @@ const DbService = (function () {
   async function saveAdminAiSettings(settingsData) {
     const payload = {
       is_enabled: settingsData?.is_enabled !== false,
-      vision_enabled: false, // Disabled initially until Phase 3
+      vision_enabled: settingsData?.vision_enabled === true,
       daily_user_limit: Math.min(50, Math.max(1, parseInt(settingsData?.daily_user_limit, 10) || 3)),
       daily_global_limit: Math.min(10000, Math.max(1, parseInt(settingsData?.daily_global_limit, 10) || 30)),
       max_input_words: Math.min(1000, Math.max(50, parseInt(settingsData?.max_input_words, 10) || 300)),

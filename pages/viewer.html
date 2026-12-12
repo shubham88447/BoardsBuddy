@@ -17,10 +17,10 @@
   <script src="../js/theme-init.js" blocking="render"></script>
 
   
-  <link rel="stylesheet" href="../css/variables.css?v=20261213">
-  <link rel="stylesheet" href="../css/base.css?v=20261213">
-  <link rel="stylesheet" href="../css/layout.css?v=20261213">
-  <link rel="stylesheet" href="../css/components.css?v=20261213">
+  <link rel="stylesheet" href="../css/variables.css?v=20261214">
+  <link rel="stylesheet" href="../css/base.css?v=20261214">
+  <link rel="stylesheet" href="../css/layout.css?v=20261214">
+  <link rel="stylesheet" href="../css/components.css?v=20261214">
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
 </head>
@@ -174,6 +174,12 @@
               Fit width
             </button>
 
+            <!-- Scan Question Region Button -->
+            <button id="pdf-scan-question-btn" class="btn btn-secondary bb-toolbar-scan-btn" title="Select a question box on the PDF to scan &amp; solve with AI" aria-label="Scan Question">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+              <span>Scan Question</span>
+            </button>
+
             <!-- Full View Mode Button -->
             <button id="pdf-full-view-btn" class="btn btn-secondary" title="Full view mode (F)" aria-label="Toggle Full View Mode">
               <svg class="pdf-full-view-icon-enter" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -188,7 +194,12 @@
 
           <div id="pdf-error" class="form-error hidden" role="alert"></div>
 
-          <div id="pdf-canvas-container" class="pdf-canvas-container" title="Click right to advance, left to go back">
+          <div id="pdf-scan-banner" class="pdf-scan-banner hidden" role="status">
+            <span>Drag a rectangle around any question on this page to scan &amp; find its answer.</span>
+            <button type="button" id="pdf-scan-cancel-btn" class="btn btn-sm btn-ghost">Cancel</button>
+          </div>
+
+          <div id="pdf-canvas-container" class="pdf-canvas-container" title="Click right to advance, left to go back — or drag to select text">
             <button id="pdf-float-prev" class="pdf-float-nav pdf-float-prev" aria-label="Previous Page" title="Previous Page (&larr; or click left)">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
@@ -196,6 +207,9 @@
             <div id="pdf-page-wrapper" class="pdf-page-wrapper">
               <canvas id="pdf-canvas"></canvas>
               <div id="pdf-text-layer" class="textLayer" aria-label="Selectable PDF text"></div>
+              <div id="pdf-scan-overlay" class="pdf-scan-overlay hidden" aria-label="Drag to crop a PDF question region">
+                <div id="pdf-scan-rect" class="pdf-scan-rect hidden"></div>
+              </div>
             </div>
 
             <button id="pdf-float-next" class="pdf-float-nav pdf-float-next" aria-label="Next Page" title="Next Page (&rarr; or click right)">
@@ -247,12 +261,24 @@
       <div id="bb-ai-messages" class="bb-ai-messages" aria-live="polite"></div>
 
       <div class="bb-ai-composer-wrap">
+        <div id="bb-ai-ocr-progress" class="bb-ai-ocr-progress hidden" role="status"></div>
+
         <div id="bb-ai-selected-box" class="bb-ai-selected-box hidden">
           <div class="bb-ai-selected-header">
-            <span>Selected PDF Text</span>
-            <button type="button" id="bb-ai-clear-selection-btn" class="bb-ai-clear-sel-btn" title="Remove selected text">&times;</button>
+            <span id="bb-ai-selected-title">Selected PDF Text</span>
+            <button type="button" id="bb-ai-clear-selection-btn" class="bb-ai-clear-sel-btn" title="Remove excerpt">&times;</button>
           </div>
-          <p id="bb-ai-selected-preview" class="bb-ai-selected-preview"></p>
+          <img id="bb-ai-scan-thumb" class="bb-ai-scan-thumb hidden" alt="Cropped question preview">
+          <textarea id="bb-ai-selected-preview" class="bb-ai-selected-preview" rows="3" placeholder="Extracted text..."></textarea>
+          <div id="bb-ai-vision-opt-row" class="bb-ai-vision-opt-row hidden">
+            <label style="display:flex;align-items:center;gap:0.4rem;font-size:0.75rem;cursor:pointer;">
+              <input type="checkbox" id="bb-ai-vision-checkbox">
+              <span>Include diagram image with AI query</span>
+            </label>
+          </div>
+          <div class="bb-ai-selected-footer">
+            <button type="button" id="bb-ai-find-answer-btn" class="bb-ai-find-answer-btn hidden">Find Answer ✨</button>
+          </div>
         </div>
 
         <div id="bb-ai-quick-actions" class="bb-ai-quick-actions" aria-label="Quick AI prompts">
@@ -267,9 +293,9 @@
           <div class="bb-ai-input-row">
             <textarea id="bb-ai-input" class="bb-ai-input" rows="2" placeholder="Ask a doubt, or highlight text in the PDF..." maxlength="2400"></textarea>
             <div class="bb-ai-input-actions">
-              <button type="button" id="bb-ai-scan-disabled-btn" class="bb-ai-scan-btn" disabled title="Image scanning &amp; OCR are disabled during initial launch (Phase 3)">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                <span>Scan (Off)</span>
+              <button type="button" id="bb-ai-scan-btn" class="bb-ai-scan-btn" title="Select a question box on the PDF to scan with offline OCR and solve">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+                <span>Scan</span>
               </button>
               <button type="submit" id="bb-ai-send-btn" class="bb-ai-send-btn" aria-label="Send question">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
@@ -302,17 +328,18 @@
 
   <div id="bb-ai-backdrop" class="bb-ai-backdrop hidden" aria-hidden="true"></div>
 
-  <script defer src="../js/config.js?v=20261213"></script>
-  <script defer src="../js/data/mock-seed.js?v=20261213"></script>
-  <script defer src="../js/supabase-client.js?v=20261213"></script>
-  <script defer src="../js/services/auth.js?v=20261213"></script>
-  <script defer src="../js/services/db.js?v=20261213"></script>
-  <script defer src="../js/services/storage.js?v=20261213"></script>
-  <script defer src="../js/utils/ui.js?v=20261213"></script>
+  <script defer src="../js/config.js?v=20261214"></script>
+  <script defer src="../js/data/mock-seed.js?v=20261214"></script>
+  <script defer src="../js/supabase-client.js?v=20261214"></script>
+  <script defer src="../js/services/auth.js?v=20261214"></script>
+  <script defer src="../js/services/db.js?v=20261214"></script>
+  <script defer src="../js/services/storage.js?v=20261214"></script>
+  <script defer src="../js/utils/ui.js?v=20261214"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
-  <script defer src="../js/mathjax-config.js?v=20261213"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous"></script>
+  <script defer src="../js/mathjax-config.js?v=20261214"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js" integrity="sha384-AHAnt9ZhGeHIrydA1Kp1L7FN+2UosbF7RQg6C+9Is/a7kDpQ1684C2iH2VWil6r4" crossorigin="anonymous"></script>
-  <script defer src="../js/utils/ai-assistant.js?v=20261213"></script>
-  <script defer src="../js/pages/viewer.js?v=20261213"></script>
+  <script defer src="../js/utils/ai-assistant.js?v=20261214"></script>
+  <script defer src="../js/pages/viewer.js?v=20261214"></script>
 </body>
 </html>

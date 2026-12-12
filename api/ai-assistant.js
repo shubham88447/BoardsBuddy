@@ -10,7 +10,8 @@
  * - Uses only configurable Gemini free-tier models with zero auto-retries and zero paid fallbacks.
  */
 
-const MAX_BODY_BYTES = 24 * 1024;
+const MAX_BODY_BYTES = 320 * 1024;
+const MAX_VISION_IMAGE_BYTES = 220 * 1024;
 const GEMINI_TIMEOUT_MS = 22000;
 const QUOTA_EXHAUSTED_MESSAGE = 'AI Assistance has reached its current free usage limit. Please try again later.';
 
@@ -82,8 +83,8 @@ function getServerConfig() {
   const supabaseUrl = cleanEnv(process.env.SUPABASE_URL).replace(/\/+$/, '');
   const serviceRoleKey = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY);
   const geminiApiKey = cleanEnv(process.env.GEMINI_API_KEY);
-  const rawModel = cleanEnv(process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite');
-  const geminiModel = rawModel.replace(/[^a-zA-Z0-9._-]/g, '') || 'gemini-2.5-flash-lite';
+  const rawModel = cleanEnv(process.env.GEMINI_MODEL || 'gemini-flash-lite-latest');
+  const geminiModel = rawModel.replace(/[^a-zA-Z0-9._-]/g, '') || 'gemini-flash-lite-latest';
 
   return {
     supabaseUrl,
@@ -156,11 +157,11 @@ function buildSystemPrompt({ language, context }) {
     langInstruction,
     'Strict Accuracy & Pedagogical Rules:',
     '1. Match the explanation depth to the student\'s class level when provided.',
-    '2. For mathematics, physics, chemistry numericals, and formulas: show calculations clearly step by step, wrap inline formulas in $...$ and block formulas in $$...$$, and preserve exact units and terminology.',
-    '3. Keep answers focused, well-structured (short headings or bullet points), and exam-oriented where helpful.',
+    '2. For mathematics, physics, chemistry numericals, and formulas: show calculations clearly step by step, ALWAYS wrap inline math/units in $...$ and standalone equations in $$...$$ (never wrap LaTeX inside backticks), and preserve exact units and terminology.',
+    '3. Keep answers clean and easy to scan: put each bullet item (- ) on its own line, use ### headings sparingly, and format comparisons as standard Markdown tables with each row on its own line.',
     '4. NEVER fabricate textbook page numbers, syllabus claims, or quote passages that were not provided.',
-    '5. Clearly distinguish between explanations derived directly from a selected PDF excerpt versus general conceptual knowledge.',
-    '6. If the student\'s question or excerpt lacks essential data (e.g., missing numbers, diagram labels, or incomplete expression), explicitly say what is missing and ask for clarification instead of guessing.',
+    '5. Clearly distinguish between explanations derived directly from a selected/scanned PDF excerpt versus general conceptual knowledge.',
+    '6. If scanned OCR text or a diagram is blurry or missing labels/numbers, clearly state what is unclear and ask the student to confirm before guessing.',
     contextLines.length ? `Available Study Context:\n${contextLines.join('\n')}` : 'Available Study Context: General board exam preparation.'
   ].join('\n\n');
 }
@@ -203,27 +204,47 @@ async function handleAskQuestion(req, res, user, cfg) {
     return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
   }
 
-  // Explicitly block image/vision payloads while image scanning is disabled
-  if (body.imageData || body.imageBase64 || body.imageUrl || body.scanImage) {
-    return sendJson(res, 403, {
-      ok: false,
-      reason: 'vision_disabled',
-      error: 'Image scanning and vision assistance are currently disabled.'
-    });
+  let parsedImagePart = null;
+  const rawImageInput = body.imageData || body.imageBase64 || body.scanImage || body.imageUrl;
+  if (rawImageInput) {
+    const imgMatch = String(rawImageInput).trim().match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i);
+    if (!imgMatch) {
+      return sendJson(res, 400, {
+        ok: false,
+        reason: 'invalid_image',
+        error: 'Scanned region must be a valid cropped PNG, JPEG, or WebP image.'
+      });
+    }
+    const mimeType = imgMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : imgMatch[1].toLowerCase();
+    const byteSize = Math.floor((imgMatch[2].length * 3) / 4);
+    if (byteSize > MAX_VISION_IMAGE_BYTES) {
+      return sendJson(res, 413, {
+        ok: false,
+        reason: 'image_too_large',
+        error: 'Scanned image crop is too large. Please select a smaller question region.'
+      });
+    }
+    parsedImagePart = {
+      inlineData: {
+        mimeType,
+        data: imgMatch[2]
+      }
+    };
   }
 
   const rawQuestion = scrubPII(String(body.question || '').trim());
   const rawSelectedText = scrubPII(String(body.selectedText || '').trim());
 
-  if (!rawQuestion) {
+  if (!rawQuestion && !rawSelectedText && !parsedImagePart) {
     return sendJson(res, 400, {
       ok: false,
       reason: 'empty_question',
-      error: 'Please type a question or choose a quick action before sending.'
+      error: 'Please type a question, select text, or scan a question region before sending.'
     });
   }
+  const effectiveQuestion = rawQuestion || 'Solve or explain this scanned question step by step.';
 
-  const questionWords = countWords(rawQuestion);
+  const questionWords = countWords(effectiveQuestion);
   const selectedWords = countWords(rawSelectedText);
   const totalInputWords = questionWords + selectedWords;
 
@@ -280,6 +301,21 @@ async function handleAskQuestion(req, res, user, cfg) {
     });
   }
 
+  // Block Gemini Vision calls cleanly unless administrator explicitly enabled vision_enabled
+  if (parsedImagePart && quota.vision_enabled !== true) {
+    await callSupabaseRpc('refund_ai_quota', { p_user_id: user.id }, cfg).catch(() => {});
+    return sendJson(res, 403, {
+      ok: false,
+      reason: 'vision_disabled',
+      usage: {
+        used: Math.max(0, (quota.user_used || 1) - 1),
+        limit: quota.user_limit || 3,
+        remaining: Math.min(quota.user_limit || 3, (quota.user_remaining || 0) + 1)
+      },
+      error: 'Image vision processing is disabled by the administrator. Local OCR text scanning works at ₹0 cost.'
+    });
+  }
+
   // Enforce admin-configured max_input_words if stricter
   const maxAllowedWords = Number(quota.max_input_words) || 300;
   if (totalInputWords > maxAllowedWords) {
@@ -301,8 +337,13 @@ async function handleAskQuestion(req, res, user, cfg) {
   // Construct Gemini Free-Tier REST request (zero retries on quota errors, zero paid fallback)
   const historyContents = sanitizeHistory(body.history);
   const currentUserTurn = rawSelectedText
-    ? `Selected PDF Excerpt (Page ${cleanContext.pageNumber || 'N/A'}):\n"""\n${rawSelectedText}\n"""\n\nStudent Question:\n${rawQuestion}`
-    : rawQuestion;
+    ? `Selected / Scanned PDF Excerpt (Page ${cleanContext.pageNumber || 'N/A'}):\n"""\n${rawSelectedText}\n"""\n\nStudent Question:\n${effectiveQuestion}`
+    : effectiveQuestion;
+
+  const userParts = [{ text: currentUserTurn }];
+  if (parsedImagePart && quota.vision_enabled === true) {
+    userParts.push(parsedImagePart);
+  }
 
   const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.geminiModel)}:generateContent`;
   const maxOutputTokens = Math.min(Math.max(Number(quota.max_output_tokens) || 700, 128), 1500);
@@ -327,7 +368,7 @@ async function handleAskQuestion(req, res, user, cfg) {
         },
         contents: [
           ...historyContents,
-          { role: 'user', parts: [{ text: currentUserTurn }] }
+          { role: 'user', parts: userParts }
         ],
         generationConfig: {
           temperature: 0.35,

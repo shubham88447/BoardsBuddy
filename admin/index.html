@@ -17,11 +17,11 @@
   <script src="../js/theme-init.js" blocking="render"></script>
 
   
-  <link rel="stylesheet" href="../css/variables.css?v=20261213">
-  <link rel="stylesheet" href="../css/base.css?v=20261213">
-  <link rel="stylesheet" href="../css/layout.css?v=20261213">
-  <link rel="stylesheet" href="../css/components.css?v=20261213">
-  <link rel="stylesheet" href="../css/admin.css?v=20261213">
+  <link rel="stylesheet" href="../css/variables.css?v=20261214">
+  <link rel="stylesheet" href="../css/base.css?v=20261214">
+  <link rel="stylesheet" href="../css/layout.css?v=20261214">
+  <link rel="stylesheet" href="../css/components.css?v=20261214">
+  <link rel="stylesheet" href="../css/admin.css?v=20261214">
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
   <script defer src="../js/mathjax-config.js"></script>
@@ -746,7 +746,11 @@
                   <input type="checkbox" id="ai-setting-enabled" checked>
                   <span>Enable AI Study Assistant (Kill Switch)</span>
                 </label>
-                <span class="badge badge-secondary" title="Image scanning &amp; vision API calls remain disabled until Phase 3">Image Scanning: Disabled (Phase 3)</span>
+                <label style="display:flex;align-items:center;gap:0.5rem;font-weight:600;cursor:pointer;" title="Allow attaching cropped diagram images to Gemini when offline OCR alone is insufficient (uses existing daily &amp; global quotas)">
+                  <input type="checkbox" id="ai-setting-vision-enabled">
+                  <span>Allow Diagram Vision Aid (Free Tier)</span>
+                </label>
+                <span class="badge badge-success">Offline OCR Scan: Active (₹0)</span>
               </div>
               <button type="submit" id="save-ai-settings-btn" class="btn btn-primary">Save AI Settings</button>
             </div>
@@ -1456,13 +1460,13 @@
     </form>
   </dialog>
 
-  <script defer src="../js/config.js?v=20261213"></script>
-  <script defer src="../js/data/mock-seed.js?v=20261213"></script>
-  <script defer src="../js/supabase-client.js?v=20261213"></script>
-  <script defer src="../js/services/auth.js?v=20261213"></script>
-  <script defer src="../js/services/db.js?v=20261213"></script>
-  <script defer src="../js/services/storage.js?v=20261213"></script>
-  <script defer src="../js/utils/ui.js?v=20261213"></script>
-  <script defer src="../js/pages/admin.js?v=20261213"></script>
+  <script defer src="../js/config.js?v=20261214"></script>
+  <script defer src="../js/data/mock-seed.js?v=20261214"></script>
+  <script defer src="../js/supabase-client.js?v=20261214"></script>
+  <script defer src="../js/services/auth.js?v=20261214"></script>
+  <script defer src="../js/services/db.js?v=20261214"></script>
+  <script defer src="../js/services/storage.js?v=20261214"></script>
+  <script defer src="../js/utils/ui.js?v=20261214"></script>
+  <script defer src="../js/pages/admin.js?v=20261214"></script>
 </body>
 </html>

@@ -38,6 +38,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   const pdfTextLayer = document.getElementById('pdf-text-layer');
   const pdfContainer = document.getElementById('pdf-canvas-container');
   const pdfError = document.getElementById('pdf-error');
+  const pdfScanBtn = document.getElementById('pdf-scan-question-btn');
+  const pdfScanBanner = document.getElementById('pdf-scan-banner');
+  const pdfScanCancelBtn = document.getElementById('pdf-scan-cancel-btn');
+  const pdfScanOverlay = document.getElementById('pdf-scan-overlay');
+  const pdfScanRect = document.getElementById('pdf-scan-rect');
 
   let pdfDocument = null;
   let pdfPageNumber = 1;
@@ -47,6 +52,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let pdfLoadTask = null;
   let pdfRenderId = 0;
   let pdfResizeTimer;
+  let isScanMode = false;
   let activeStudyContext = {
     board: '',
     className: '',
@@ -55,12 +61,31 @@ document.addEventListener('DOMContentLoaded', async () => {
     title: ''
   };
 
+  function setScanMode(active) {
+    if (active && (!pdfDocument || !pdfSection || pdfSection.classList.contains('hidden'))) {
+      UI.showToast('Load a PDF document first to scan a question.', 'info');
+      return false;
+    }
+    isScanMode = Boolean(active);
+    pdfScanBanner?.classList.toggle('hidden', !isScanMode);
+    pdfScanOverlay?.classList.toggle('hidden', !isScanMode);
+    pdfPageWrapper?.classList.toggle('scan-mode-active', isScanMode);
+    pdfScanBtn?.classList.toggle('is-active', isScanMode);
+    if (!isScanMode && pdfScanRect) {
+      pdfScanRect.classList.add('hidden');
+      pdfScanRect.style.width = '0px';
+      pdfScanRect.style.height = '0px';
+    }
+    return isScanMode;
+  }
+
   if (window.AiAssistant && typeof window.AiAssistant.init === 'function') {
     window.AiAssistant.init({
       getStudyContext: () => ({
         ...activeStudyContext,
         pageNumber: pdfDocument ? pdfPageNumber : null
-      })
+      }),
+      onRequestScan: () => setScanMode(true)
     });
   }
 
@@ -299,6 +324,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     pdfContainer.addEventListener('click', async (e) => {
+      if (isScanMode || e.target.closest('.pdf-scan-overlay')) {
+        return;
+      }
+
       // Don't trigger if clicked on buttons, toolbar, links, or Ask AI chip
       if (e.target.closest('.pdf-float-nav') || e.target.closest('.pdf-toolbar') || e.target.closest('.bb-selection-ask-btn') || e.target.closest('a') || e.target.closest('button')) {
         return;
@@ -458,6 +487,143 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   fullViewBtn?.addEventListener('click', () => {
     toggleFullViewMode();
+  });
+
+  // Interactive PDF Question Region Crop & Scan
+  pdfScanBtn?.addEventListener('click', () => {
+    setScanMode(!isScanMode);
+  });
+  pdfScanCancelBtn?.addEventListener('click', () => {
+    setScanMode(false);
+  });
+
+  function capturePdfCrop(cssX, cssY, cssW, cssH) {
+    if (!pdfCanvas || !pdfScanOverlay) return null;
+    const overlayRect = pdfScanOverlay.getBoundingClientRect();
+    if (!overlayRect.width || !overlayRect.height) return null;
+
+    const scaleX = pdfCanvas.width / overlayRect.width;
+    const scaleY = pdfCanvas.height / overlayRect.height;
+
+    const sx = Math.max(0, Math.floor(cssX * scaleX));
+    const sy = Math.max(0, Math.floor(cssY * scaleY));
+    const sw = Math.min(pdfCanvas.width - sx, Math.max(10, Math.ceil(cssW * scaleX)));
+    const sh = Math.min(pdfCanvas.height - sy, Math.max(10, Math.ceil(cssH * scaleY)));
+
+    // 1. Padded upscaled canvas for sharp local Tesseract OCR accuracy
+    const upscale = sw < 550 ? Math.min(2.2, 700 / sw) : 1;
+    const pad = 16;
+    const ocrCanvas = document.createElement('canvas');
+    ocrCanvas.width = Math.round(sw * upscale) + pad * 2;
+    ocrCanvas.height = Math.round(sh * upscale) + pad * 2;
+    const ocrCtx = ocrCanvas.getContext('2d');
+    ocrCtx.fillStyle = '#ffffff';
+    ocrCtx.fillRect(0, 0, ocrCanvas.width, ocrCanvas.height);
+    ocrCtx.drawImage(pdfCanvas, sx, sy, sw, sh, pad, pad, Math.round(sw * upscale), Math.round(sh * upscale));
+    const ocrImageSource = ocrCanvas.toDataURL('image/png');
+
+    // 2. Compact preview / optional diagram attachment (capped <= 180 KB)
+    const maxPreviewW = 800;
+    const prevScale = sw > maxPreviewW ? (maxPreviewW / sw) : 1;
+    const prevCanvas = document.createElement('canvas');
+    prevCanvas.width = Math.max(1, Math.round(sw * prevScale));
+    prevCanvas.height = Math.max(1, Math.round(sh * prevScale));
+    const prevCtx = prevCanvas.getContext('2d');
+    prevCtx.fillStyle = '#ffffff';
+    prevCtx.fillRect(0, 0, prevCanvas.width, prevCanvas.height);
+    prevCtx.drawImage(pdfCanvas, sx, sy, sw, sh, 0, 0, prevCanvas.width, prevCanvas.height);
+
+    let previewDataUrl = prevCanvas.toDataURL('image/jpeg', 0.82);
+    if (previewDataUrl.length > 220000) {
+      previewDataUrl = prevCanvas.toDataURL('image/jpeg', 0.65);
+    }
+
+    return { ocrImageSource, previewDataUrl };
+  }
+
+  if (pdfScanOverlay && pdfScanRect) {
+    let draggingScan = false;
+    let scanStartX = 0;
+    let scanStartY = 0;
+
+    pdfScanOverlay.addEventListener('pointerdown', (e) => {
+      if (!isScanMode) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const bounds = pdfScanOverlay.getBoundingClientRect();
+      scanStartX = Math.max(0, Math.min(bounds.width, e.clientX - bounds.left));
+      scanStartY = Math.max(0, Math.min(bounds.height, e.clientY - bounds.top));
+      draggingScan = true;
+
+      pdfScanRect.style.left = `${scanStartX}px`;
+      pdfScanRect.style.top = `${scanStartY}px`;
+      pdfScanRect.style.width = '0px';
+      pdfScanRect.style.height = '0px';
+      pdfScanRect.classList.remove('hidden');
+
+      if (typeof pdfScanOverlay.setPointerCapture === 'function') {
+        try { pdfScanOverlay.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+    });
+
+    pdfScanOverlay.addEventListener('pointermove', (e) => {
+      if (!draggingScan || !isScanMode) return;
+      e.preventDefault();
+
+      const bounds = pdfScanOverlay.getBoundingClientRect();
+      const curX = Math.max(0, Math.min(bounds.width, e.clientX - bounds.left));
+      const curY = Math.max(0, Math.min(bounds.height, e.clientY - bounds.top));
+
+      const left = Math.min(scanStartX, curX);
+      const top = Math.min(scanStartY, curY);
+      const width = Math.abs(curX - scanStartX);
+      const height = Math.abs(curY - scanStartY);
+
+      pdfScanRect.style.left = `${left}px`;
+      pdfScanRect.style.top = `${top}px`;
+      pdfScanRect.style.width = `${width}px`;
+      pdfScanRect.style.height = `${height}px`;
+    });
+
+    const finishScanDrag = async (e) => {
+      if (!draggingScan) return;
+      draggingScan = false;
+
+      if (typeof pdfScanOverlay.releasePointerCapture === 'function') {
+        try { pdfScanOverlay.releasePointerCapture(e.pointerId); } catch (_) {}
+      }
+
+      const left = parseFloat(pdfScanRect.style.left) || 0;
+      const top = parseFloat(pdfScanRect.style.top) || 0;
+      const width = parseFloat(pdfScanRect.style.width) || 0;
+      const height = parseFloat(pdfScanRect.style.height) || 0;
+
+      if (width < 22 || height < 16) {
+        pdfScanRect.classList.add('hidden');
+        UI.showToast('Drag a larger box over the question you want to scan.', 'info', 2200);
+        return;
+      }
+
+      const cropped = capturePdfCrop(left, top, width, height);
+      setScanMode(false);
+      if (cropped && window.AiAssistant && typeof window.AiAssistant.handleScannedRegion === 'function') {
+        await window.AiAssistant.handleScannedRegion(cropped);
+      }
+    };
+
+    pdfScanOverlay.addEventListener('pointerup', finishScanDrag);
+    pdfScanOverlay.addEventListener('pointercancel', () => {
+      draggingScan = false;
+      pdfScanRect.classList.add('hidden');
+    });
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isScanMode) {
+      e.preventDefault();
+      setScanMode(false);
+    }
   });
 
   // PDF zoom controls
