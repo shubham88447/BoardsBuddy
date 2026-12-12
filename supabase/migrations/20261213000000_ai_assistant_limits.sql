@@ -142,11 +142,13 @@ begin
     );
   end if;
 
-  select coalesce(request_count, 0)
+  select request_count
   into v_user_used
   from public.ai_usage_daily
   where usage_date = v_today
     and user_id = p_user_id;
+
+  v_user_used := coalesce(v_user_used, 0);
 
   if v_user_used >= v_settings.daily_user_limit then
     return jsonb_build_object(
@@ -305,11 +307,13 @@ begin
     );
   end if;
 
-  select coalesce(request_count, 0)
+  select request_count
   into v_user_used
   from public.ai_usage_daily
   where usage_date = v_today
     and user_id = v_user_id;
+
+  v_user_used := coalesce(v_user_used, 0);
 
   select coalesce(sum(request_count), 0)
   into v_global_used

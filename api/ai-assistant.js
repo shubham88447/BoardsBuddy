@@ -181,11 +181,19 @@ async function handleGetStatus(req, res, user, cfg) {
   try {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.slice(7).trim();
-    const status = await callSupabaseRpc('get_my_ai_quota_status', {}, cfg, token);
+    const rawStatus = await callSupabaseRpc('get_my_ai_quota_status', {}, cfg, token);
+    const status = rawStatus ? { ...rawStatus } : {};
+    // Guard against legacy PL/pgSQL SELECT INTO returning NULL for first-time daily users
+    if (status.user_used === null || status.user_used === undefined) {
+      status.user_used = 0;
+      if (status.daily_user_limit) {
+        status.user_remaining = Number(status.daily_user_limit);
+      }
+    }
     return sendJson(res, 200, {
       ok: true,
       model: cfg.geminiModel,
-      status: status || {}
+      status
     });
   } catch (err) {
     console.error('[AI Assistant GET] Failed to load quota status:', err.message);

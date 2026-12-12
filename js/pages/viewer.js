@@ -677,7 +677,65 @@ document.addEventListener('DOMContentLoaded', async () => {
     }, 240);
   });
 
-  // Mobile sidebar
+  window.addEventListener('bb-ai-panel-resized', () => {
+    if (!pdfDocument || !pdfContainer || window.innerWidth < 960) return;
+    clearTimeout(pdfResizeTimer);
+    pdfResizeTimer = setTimeout(async () => {
+      try {
+        const page = await pdfDocument.getPage(pdfPageNumber);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const availableWidth = Math.max(260, pdfContainer.clientWidth - 32);
+        pdfScale = Math.max(0.5, Math.min(availableWidth / baseViewport.width, 3));
+        await renderPdfPage();
+      } catch (_) {}
+    }, 100);
+  });
+
+  // Mobile sidebar & Desktop collapsible Chapters sidebar
+  const desktopSidebarToggleBtn = document.getElementById('desktop-sidebar-toggle-btn');
+  const desktopSidebarToggleLabel = document.getElementById('desktop-sidebar-toggle-label');
+  const SIDEBAR_PREF_KEY = 'boardsbuddy_viewer_sidebar_collapsed';
+
+  function applyDesktopSidebarCollapsed(collapsed, refit = true) {
+    const root = document.getElementById('viewer-root');
+    if (!root) return;
+    root.classList.toggle('sidebar-collapsed', Boolean(collapsed));
+    if (desktopSidebarToggleBtn) {
+      desktopSidebarToggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      desktopSidebarToggleBtn.classList.toggle('is-collapsed', Boolean(collapsed));
+    }
+    if (desktopSidebarToggleLabel) {
+      desktopSidebarToggleLabel.textContent = collapsed ? 'Show Chapters' : 'Chapters';
+    }
+    try {
+      localStorage.setItem(SIDEBAR_PREF_KEY, collapsed ? '1' : '0');
+    } catch (_) {}
+
+    if (refit && pdfDocument && pdfContainer && window.innerWidth > 900) {
+      setTimeout(async () => {
+        try {
+          const page = await pdfDocument.getPage(pdfPageNumber);
+          const baseViewport = page.getViewport({ scale: 1 });
+          const availableWidth = Math.max(260, pdfContainer.clientWidth - 32);
+          pdfScale = Math.max(0.5, Math.min(availableWidth / baseViewport.width, 3));
+          await renderPdfPage();
+        } catch (_) {}
+      }, 240);
+    }
+  }
+
+  try {
+    if (window.innerWidth > 900 && localStorage.getItem(SIDEBAR_PREF_KEY) === '1') {
+      applyDesktopSidebarCollapsed(true, false);
+    }
+  } catch (_) {}
+
+  desktopSidebarToggleBtn?.addEventListener('click', () => {
+    const root = document.getElementById('viewer-root');
+    const currentlyCollapsed = Boolean(root?.classList.contains('sidebar-collapsed'));
+    applyDesktopSidebarCollapsed(!currentlyCollapsed, true);
+  });
+
   document.getElementById('mobile-sidebar-toggle-btn')?.addEventListener('click', () => {
     sidebar?.classList.toggle('drawer-open');
   });
@@ -1025,6 +1083,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const viewerRoot = document.getElementById('viewer-root');
     const mobileSidebarBtn = document.getElementById('mobile-sidebar-toggle-btn');
+    const desktopSidebarBtn = document.getElementById('desktop-sidebar-toggle-btn');
     const crumbChapterSep = document.getElementById('crumb-chapter-sep');
 
     // 1. Remove chapter list from PYQ tab (PYQs cover whole syllabus, not individual chapters)
@@ -1032,6 +1091,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (viewerRoot) viewerRoot.classList.add('no-sidebar');
       if (sidebar) sidebar.style.display = 'none';
       if (mobileSidebarBtn) mobileSidebarBtn.style.display = 'none';
+      if (desktopSidebarBtn) desktopSidebarBtn.style.display = 'none';
 
       if (crumbChapter) crumbChapter.style.display = 'none';
       if (crumbChapterSep) crumbChapterSep.style.display = 'none';
@@ -1041,6 +1101,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (viewerRoot) viewerRoot.classList.remove('no-sidebar');
       if (sidebar) sidebar.style.display = '';
       if (mobileSidebarBtn) mobileSidebarBtn.style.display = '';
+      if (desktopSidebarBtn) desktopSidebarBtn.style.display = '';
 
       if (crumbChapter) {
         crumbChapter.style.display = '';

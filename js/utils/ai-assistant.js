@@ -49,6 +49,9 @@ const AiAssistant = (function () {
     els.selectionBtn = document.getElementById('bb-selection-ask-btn');
     els.backdrop = document.getElementById('bb-ai-backdrop');
     els.panel = document.getElementById('bb-ai-panel');
+    els.resizeHandle = document.getElementById('bb-ai-resize-handle');
+    els.mobileDragHandle = document.getElementById('bb-ai-mobile-drag-handle');
+    els.sizeToggleBtn = document.getElementById('bb-ai-size-toggle');
     els.closeBtn = document.getElementById('bb-ai-close-btn');
     els.clearBtn = document.getElementById('bb-ai-clear-btn');
     els.langBtn = document.getElementById('bb-ai-lang-toggle');
@@ -929,6 +932,103 @@ const AiAssistant = (function () {
     els.closeBtn?.addEventListener('click', closePanel);
     els.backdrop?.addEventListener('click', closePanel);
     els.clearBtn?.addEventListener('click', clearChat);
+
+    // Adjustable AI Panel Size (Desktop drag/toggle & Mobile drag/cycle)
+    const PANEL_WIDTH_KEY = 'boardsbuddy_ai_panel_width';
+    function setDesktopPanelWidth(widthPx, persist = true) {
+      const maxAllowed = Math.max(360, Math.min(720, Math.round((window.innerWidth || 1280) * 0.65)));
+      const clamped = Math.max(300, Math.min(maxAllowed, Math.round(widthPx)));
+      document.documentElement?.style?.setProperty?.('--bb-ai-panel-width', `${clamped}px`);
+      if (persist) {
+        try { localStorage.setItem(PANEL_WIDTH_KEY, String(clamped)); } catch (_) {}
+      }
+      return clamped;
+    }
+
+    try {
+      const savedWidth = parseInt(localStorage.getItem(PANEL_WIDTH_KEY) || '', 10);
+      if (Number.isFinite(savedWidth) && savedWidth >= 300) {
+        setDesktopPanelWidth(savedWidth, false);
+      }
+    } catch (_) {}
+
+    let currentMobileHeightVh = 82;
+    function setMobilePanelHeight(vh) {
+      const clamped = Math.max(40, Math.min(94, Math.round(vh)));
+      currentMobileHeightVh = clamped;
+      document.documentElement?.style?.setProperty?.('--bb-ai-mobile-height', `${clamped}vh`);
+      return clamped;
+    }
+
+    els.sizeToggleBtn?.addEventListener('click', () => {
+      if ((window.innerWidth || 1280) >= 960) {
+        const curRaw = getComputedStyle?.(document.documentElement)?.getPropertyValue?.('--bb-ai-panel-width');
+        const curWidth = parseInt(curRaw, 10) || 390;
+        const nextWidth = curWidth >= 500 ? 390 : 560;
+        setDesktopPanelWidth(nextWidth, true);
+        window.dispatchEvent(new CustomEvent('bb-ai-panel-resized', { detail: { width: nextWidth } }));
+      } else {
+        const nextVh = currentMobileHeightVh >= 90 ? 55 : (currentMobileHeightVh <= 62 ? 82 : 94);
+        setMobilePanelHeight(nextVh);
+      }
+    });
+
+    if (els.resizeHandle) {
+      let resizing = false;
+      els.resizeHandle.addEventListener('pointerdown', (e) => {
+        if ((window.innerWidth || 1280) < 960) return;
+        e.preventDefault();
+        resizing = true;
+        document.body.classList.add('bb-ai-resizing');
+        try { els.resizeHandle.setPointerCapture?.(e.pointerId); } catch (_) {}
+      });
+
+      const onPointerMove = (e) => {
+        if (!resizing) return;
+        const newWidth = (window.innerWidth || 1280) - e.clientX;
+        setDesktopPanelWidth(newWidth, false);
+      };
+
+      const stopResize = () => {
+        if (!resizing) return;
+        resizing = false;
+        document.body.classList.remove('bb-ai-resizing');
+        const curRaw = getComputedStyle?.(document.documentElement)?.getPropertyValue?.('--bb-ai-panel-width');
+        const finalWidth = parseInt(curRaw, 10) || 390;
+        setDesktopPanelWidth(finalWidth, true);
+        window.dispatchEvent(new CustomEvent('bb-ai-panel-resized', { detail: { width: finalWidth } }));
+      };
+
+      els.resizeHandle.addEventListener('pointermove', onPointerMove);
+      els.resizeHandle.addEventListener('pointerup', stopResize);
+      els.resizeHandle.addEventListener('pointercancel', stopResize);
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', stopResize);
+    }
+
+    if (els.mobileDragHandle) {
+      let draggingMobile = false;
+      els.mobileDragHandle.addEventListener('pointerdown', (e) => {
+        if ((window.innerWidth || 1280) >= 960) return;
+        e.preventDefault();
+        draggingMobile = true;
+        try { els.mobileDragHandle.setPointerCapture?.(e.pointerId); } catch (_) {}
+      });
+
+      const onMobileMove = (e) => {
+        if (!draggingMobile) return;
+        const vh = ((window.innerHeight - e.clientY) / window.innerHeight) * 100;
+        setMobilePanelHeight(vh);
+      };
+
+      const stopMobileDrag = () => {
+        draggingMobile = false;
+      };
+
+      els.mobileDragHandle.addEventListener('pointermove', onMobileMove);
+      els.mobileDragHandle.addEventListener('pointerup', stopMobileDrag);
+      els.mobileDragHandle.addEventListener('pointercancel', stopMobileDrag);
+    }
 
     els.clearSelBtn?.addEventListener('click', () => {
       setSelectedContext('', { imageDataUrl: '' });
