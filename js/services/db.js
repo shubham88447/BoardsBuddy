@@ -337,8 +337,8 @@ const DbService = (function () {
         if (year && r.year !== parseInt(year, 10)) return false;
         if (onlyPublished && r.is_published === false && !isAdmin) return false;
 
-        // Access control: Protected types (notes, short_notes, pyq, chapterwise_pyq, pyq_solution) require authenticated user or admin
-        const isProtected = ['notes', 'short_notes', 'pyq', 'chapterwise_pyq', 'pyq_solution'].includes(r.type);
+        // Access control: Protected types (notes, short_notes, pyq, chapterwise_pyq, pyq_solution, custom) require authenticated user or admin
+        const isProtected = ['notes', 'short_notes', 'pyq', 'chapterwise_pyq', 'pyq_solution'].includes(r.type) || r.type !== 'textbook';
         if (isProtected && !user && !isAdmin) {
           return false;
         }
@@ -372,7 +372,7 @@ const DbService = (function () {
     const item = resources.find(r => r.id === resourceId) || null;
 
     if (item) {
-      const isProtected = ['notes', 'short_notes', 'pyq', 'chapterwise_pyq', 'pyq_solution'].includes(item.type);
+      const isProtected = ['notes', 'short_notes', 'pyq', 'chapterwise_pyq', 'pyq_solution'].includes(item.type) || item.type !== 'textbook';
       if (isProtected && !user && !isAdmin) {
         return null; // Deny unauthenticated access to protected resource record
       }
@@ -2076,6 +2076,234 @@ const DbService = (function () {
     }
   }
 
+  /* ==========================================================================
+     Study Tabs Configuration (Dynamic Show/Hide & Custom Tabs)
+     ========================================================================== */
+  const DEFAULT_STUDY_TABS = [
+    { id: 'tab-textbooks', tab_key: 'textbooks', label: 'TextBooks', icon_key: 'book', resource_type: 'textbook', target_url: 'pages/textbooks.html', is_built_in: true, is_visible: true, requires_auth: false, display_order: 10 },
+    { id: 'tab-notes', tab_key: 'notes', label: 'Notes', icon_key: 'notes', resource_type: 'notes', target_url: 'pages/notes.html', is_built_in: true, is_visible: true, requires_auth: true, display_order: 20 },
+    { id: 'tab-short-notes', tab_key: 'short-notes', label: 'Short Notes', icon_key: 'bolt', resource_type: 'short_notes', target_url: 'pages/short-notes.html', is_built_in: true, is_visible: true, requires_auth: true, display_order: 30 },
+    { id: 'tab-pyqs', tab_key: 'pyqs', label: 'PYQs', icon_key: 'calendar', resource_type: 'pyq', target_url: 'pages/pyqs.html', is_built_in: true, is_visible: true, requires_auth: true, display_order: 40 },
+    { id: 'tab-chapterwise-pyqs', tab_key: 'chapterwise-pyqs', label: 'Chapterwise PYQs', icon_key: 'list', resource_type: 'chapterwise_pyq', target_url: 'pages/chapterwise-pyqs.html', is_built_in: true, is_visible: true, requires_auth: true, display_order: 50 },
+    { id: 'tab-pyq-solutions', tab_key: 'pyq-solutions', label: 'PYQ Solutions', icon_key: 'check', resource_type: 'pyq_solution', target_url: 'pages/pyq-solutions.html', is_built_in: true, is_visible: true, requires_auth: true, display_order: 60 },
+    { id: 'tab-quiz', tab_key: 'quiz', label: 'Quiz', icon_key: 'quiz', resource_type: null, target_url: 'pages/quiz.html', is_built_in: true, is_visible: true, requires_auth: true, display_order: 70 },
+    { id: 'tab-bookmarks', tab_key: 'bookmarks', label: 'Bookmarks', icon_key: 'bookmark', resource_type: null, target_url: 'pages/bookmarks.html', is_built_in: true, is_visible: true, requires_auth: true, display_order: 80 }
+  ];
+
+  function getBuiltInStudyTabs() {
+    return DEFAULT_STUDY_TABS.map(t => ({ ...t }));
+  }
+
+  function isStudyTabsMissingTableError(err) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return code === '42P01' || code === 'PGRST205' || msg.includes('study_tabs');
+  }
+
+  function normalizeStudyTabKey(raw) {
+    return String(raw || '')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48);
+  }
+
+  function sanitizeTabTargetUrl(rawUrl, fallbackUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return fallbackUrl;
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return fallbackUrl;
+    if (/^(javascript|data|vbscript|file):/i.test(trimmed.replace(/\s+/g, ''))) {
+      throw new Error('Invalid or unsafe tab URL.');
+    }
+    if (/^https?:\/\//i.test(trimmed) || /^[a-z0-9_./?=&%-]+$/i.test(trimmed)) {
+      return trimmed;
+    }
+    throw new Error('Invalid tab URL format.');
+  }
+
+  async function getStudyTabs({ visibleOnly = true } = {}) {
+    if (bridge.isLive()) {
+      const fetchTabs = async () => {
+        let query = bridge.client
+          .from('study_tabs')
+          .select('*')
+          .order('display_order', { ascending: true })
+          .order('created_at', { ascending: true });
+        if (visibleOnly) query = query.eq('is_visible', true);
+        const { data, error } = await query;
+        if (error) {
+          if (isStudyTabsMissingTableError(error)) {
+            const defaults = getBuiltInStudyTabs();
+            const list = visibleOnly ? defaults.filter(t => t.is_visible !== false) : defaults;
+            list._schemaMissing = true;
+            return list;
+          }
+          throw error;
+        }
+        return (data && data.length) ? data : (visibleOnly ? getBuiltInStudyTabs().filter(t => t.is_visible !== false) : getBuiltInStudyTabs());
+      };
+      return visibleOnly ? cachedCatalogFetch('study_tabs:visible', fetchTabs) : fetchTabs();
+    }
+
+    const tabsKey = config.STORAGE_KEYS?.MOCK_DB_STUDY_TABS || 'boardsbuddy_mock_study_tabs_v1';
+    const stored = getLocalCollection(tabsKey, null);
+    const tabs = Array.isArray(stored) && stored.length ? stored : getBuiltInStudyTabs();
+    return tabs
+      .filter(t => (!visibleOnly || t.is_visible !== false))
+      .sort((a, b) => (a.display_order || 0) - (b.display_order || 0));
+  }
+
+  async function saveStudyTab(tabData) {
+    const label = String(tabData?.label || '').trim();
+    if (!label) throw new Error('Tab name is required.');
+
+    const isBuiltIn = Boolean(tabData?.is_built_in);
+    const tabKey = isBuiltIn
+      ? String(tabData.tab_key || '').trim()
+      : normalizeStudyTabKey(tabData?.tab_key || label);
+    if (!tabKey || tabKey.length < 2) {
+      throw new Error('Tab key must have at least 2 letters or numbers.');
+    }
+
+    const mode = tabData?.mode === 'link' ? 'link' : 'resource';
+    let resourceType = tabData?.resource_type || null;
+    if (!isBuiltIn) {
+      if (mode === 'resource') {
+        resourceType = tabKey.replace(/-/g, '_').slice(0, 48);
+      } else {
+        resourceType = null;
+      }
+    }
+
+    const defaultTarget = isBuiltIn
+      ? tabData.target_url
+      : (mode === 'resource' ? `pages/custom-tab.html?tab=${encodeURIComponent(tabKey)}` : '');
+    const targetUrl = sanitizeTabTargetUrl(tabData?.target_url, defaultTarget);
+    if (!targetUrl) {
+      throw new Error('Please provide a destination URL for link tabs.');
+    }
+
+    const payload = {
+      tab_key: tabKey,
+      label,
+      icon_key: String(tabData?.icon_key || 'file').trim(),
+      resource_type: resourceType,
+      target_url: targetUrl,
+      is_built_in: isBuiltIn,
+      is_visible: tabData?.is_visible !== false,
+      requires_auth: tabData?.requires_auth !== false,
+      display_order: Number.isFinite(Number(tabData?.display_order)) ? parseInt(tabData.display_order, 10) : 90,
+      updated_at: new Date().toISOString()
+    };
+
+    if (bridge.isLive()) {
+      if (tabData?.id && !String(tabData.id).startsWith('tab-')) {
+        const updatePayload = { ...payload };
+        if (isBuiltIn) {
+          delete updatePayload.tab_key;
+          delete updatePayload.resource_type;
+          delete updatePayload.is_built_in;
+        }
+        const { data, error } = await bridge.client
+          .from('study_tabs')
+          .update(updatePayload)
+          .eq('id', tabData.id)
+          .select()
+          .single();
+        if (error) {
+          if (isStudyTabsMissingTableError(error)) {
+            throw new Error('Database setup required: run migration 20261212000000_study_tabs_management.sql in Supabase SQL Editor.');
+          }
+          throw error;
+        }
+        return data;
+      } else {
+        const insertPayload = { ...payload, id: generateUuid() };
+        const { data, error } = await bridge.client
+          .from('study_tabs')
+          .insert(insertPayload)
+          .select()
+          .single();
+        if (error) {
+          if (isStudyTabsMissingTableError(error)) {
+            throw new Error('Database setup required: run migration 20261212000000_study_tabs_management.sql in Supabase SQL Editor.');
+          }
+          throw error;
+        }
+        return data;
+      }
+    }
+
+    const tabsKey = config.STORAGE_KEYS?.MOCK_DB_STUDY_TABS || 'boardsbuddy_mock_study_tabs_v1';
+    const tabs = getLocalCollection(tabsKey, getBuiltInStudyTabs());
+    const idx = tabs.findIndex(t => t.id === tabData?.id || t.tab_key === tabKey);
+    if (idx !== -1) {
+      tabs[idx] = { ...tabs[idx], ...payload };
+      setLocalCollection(tabsKey, tabs);
+      return tabs[idx];
+    }
+    const created = { ...payload, id: generateUuid(), created_at: new Date().toISOString() };
+    tabs.push(created);
+    setLocalCollection(tabsKey, tabs);
+    return created;
+  }
+
+  async function toggleStudyTabVisibility(idOrKey, isVisible) {
+    if (bridge.isLive()) {
+      const col = /^[0-9a-f-]{36}$/i.test(String(idOrKey)) ? 'id' : 'tab_key';
+      const { data, error } = await bridge.client
+        .from('study_tabs')
+        .update({ is_visible: !!isVisible, updated_at: new Date().toISOString() })
+        .eq(col, idOrKey)
+        .select()
+        .single();
+      if (error) {
+        if (isStudyTabsMissingTableError(error)) {
+          throw new Error('Database setup required: run migration 20261212000000_study_tabs_management.sql in Supabase SQL Editor.');
+        }
+        throw error;
+      }
+      return data;
+    }
+
+    const tabsKey = config.STORAGE_KEYS?.MOCK_DB_STUDY_TABS || 'boardsbuddy_mock_study_tabs_v1';
+    const tabs = getLocalCollection(tabsKey, getBuiltInStudyTabs());
+    const idx = tabs.findIndex(t => t.id === idOrKey || t.tab_key === idOrKey);
+    if (idx !== -1) {
+      tabs[idx].is_visible = !!isVisible;
+      setLocalCollection(tabsKey, tabs);
+      return tabs[idx];
+    }
+    throw new Error('Study tab not found.');
+  }
+
+  async function deleteStudyTab(id) {
+    if (bridge.isLive()) {
+      const { error } = await bridge.client
+        .from('study_tabs')
+        .delete()
+        .eq('id', id)
+        .eq('is_built_in', false);
+      if (error) {
+        if (isStudyTabsMissingTableError(error)) {
+          throw new Error('Database setup required: run migration 20261212000000_study_tabs_management.sql in Supabase SQL Editor.');
+        }
+        throw error;
+      }
+      return;
+    }
+
+    const tabsKey = config.STORAGE_KEYS?.MOCK_DB_STUDY_TABS || 'boardsbuddy_mock_study_tabs_v1';
+    let tabs = getLocalCollection(tabsKey, getBuiltInStudyTabs());
+    const target = tabs.find(t => t.id === id);
+    if (target?.is_built_in) {
+      throw new Error('Built-in tabs cannot be deleted; hide them instead.');
+    }
+    tabs = tabs.filter(t => t.id !== id);
+    setLocalCollection(tabsKey, tabs);
+  }
+
   return {
     getBoards,
     getClasses,
@@ -2128,7 +2356,13 @@ const DbService = (function () {
     submitQuizAttempt,
     getUserQuizAttempts,
     getQuizAttemptReview,
-    getAdminOverviewStats
+    getAdminOverviewStats,
+    DEFAULT_STUDY_TABS,
+    getBuiltInStudyTabs,
+    getStudyTabs,
+    saveStudyTab: withCatalogInvalidation(saveStudyTab),
+    toggleStudyTabVisibility: withCatalogInvalidation(toggleStudyTabVisibility),
+    deleteStudyTab: withCatalogInvalidation(deleteStudyTab)
   };
 })();
 

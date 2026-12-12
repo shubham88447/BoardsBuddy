@@ -171,76 +171,76 @@ const UI = (function () {
   }
 
   /* ==========================================================================
-     3. Horizontal Study Navigation Tabs (The Unified 6 Tabs)
+     3. Dynamic Horizontal Study Navigation Tabs
      ========================================================================== */
-  function renderStudyNav(activeTabKey) {
-    const navPlaceholder = document.getElementById('study-nav-placeholder');
+  const TAB_ICON_SVGS = {
+    book: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
+    notes: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`,
+    bolt: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+    calendar: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`,
+    list: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>`,
+    check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
+    quiz: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`,
+    bookmark: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`,
+    file: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>`,
+    folder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+    star: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+    award: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>`
+  };
+
+  function getTabIconSvg(iconKey) {
+    return TAB_ICON_SVGS[iconKey] || TAB_ICON_SVGS.file;
+  }
+
+  const FALLBACK_STUDY_TABS = [
+    { key: 'textbooks', label: 'TextBooks', iconKey: 'book', targetUrl: 'pages/textbooks.html', requiresAuth: false },
+    { key: 'notes', label: 'Notes', iconKey: 'notes', targetUrl: 'pages/notes.html', requiresAuth: true },
+    { key: 'short-notes', label: 'Short Notes', iconKey: 'bolt', targetUrl: 'pages/short-notes.html', requiresAuth: true },
+    { key: 'pyqs', label: 'PYQs', iconKey: 'calendar', targetUrl: 'pages/pyqs.html', requiresAuth: true },
+    { key: 'chapterwise-pyqs', label: 'Chapterwise PYQs', iconKey: 'list', targetUrl: 'pages/chapterwise-pyqs.html', requiresAuth: true },
+    { key: 'pyq-solutions', label: 'PYQ Solutions', iconKey: 'check', targetUrl: 'pages/pyq-solutions.html', requiresAuth: true },
+    { key: 'quiz', label: 'Quiz', iconKey: 'quiz', targetUrl: 'pages/quiz.html', requiresAuth: true },
+    { key: 'bookmarks', label: 'Bookmarks', iconKey: 'bookmark', targetUrl: 'pages/bookmarks.html', requiresAuth: true }
+  ];
+
+  function resolveTabHref(rawTargetUrl, tabKey, isPagesDir) {
+    const raw = rawTargetUrl || `pages/custom-tab.html?tab=${encodeURIComponent(tabKey)}`;
+    const safe = safeHttpUrl(raw, { allowBlob: false });
+    if (!safe) return `${isPagesDir ? '' : 'pages/'}custom-tab.html?tab=${encodeURIComponent(tabKey)}`;
+    if (/^https?:\/\//i.test(safe)) return safe;
+    if (isPagesDir) {
+      return safe.startsWith('pages/') ? safe.slice('pages/'.length) : safe;
+    }
+    return safe.startsWith('pages/') ? safe : `pages/${safe.replace(/^\/+/, '')}`;
+  }
+
+  function mapTabRecordToNavItem(record, isPagesDir) {
+    const key = record.tab_key || record.key;
+    const iconKey = record.icon_key || record.iconKey || 'file';
+    const rawUrl = record.target_url || record.targetUrl;
+    return {
+      key,
+      label: record.label || key,
+      iconKey,
+      url: resolveTabHref(rawUrl, key, isPagesDir),
+      requiresAuth: record.requires_auth !== undefined ? Boolean(record.requires_auth) : Boolean(record.requiresAuth),
+      isExternal: /^https?:\/\//i.test(rawUrl || '') && !String(rawUrl || '').includes(window.location?.origin || ''),
+      icon: getTabIconSvg(iconKey),
+      isBuiltIn: Boolean(record.is_built_in)
+    };
+  }
+
+  function paintStudyNavTabs(navPlaceholder, activeTabKey, tabs) {
     if (!navPlaceholder) return;
-
-    // Detect path depth to support both /pages/ and root /index.html
-    const isPagesDir = window.location.pathname.includes('/pages/');
-    const prefix = isPagesDir ? '' : 'pages/';
-
-    const tabs = [
-      {
-        key: 'textbooks',
-        label: 'TextBooks',
-        url: `${prefix}textbooks.html`,
-        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`
-      },
-      {
-        key: 'notes',
-        label: 'Notes',
-        url: `${prefix}notes.html`,
-        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`
-      },
-      {
-        key: 'short-notes',
-        label: 'Short Notes',
-        url: `${prefix}short-notes.html`,
-        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`
-      },
-      {
-        key: 'pyqs',
-        label: 'PYQs',
-        url: `${prefix}pyqs.html`,
-        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`
-      },
-      {
-        key: 'chapterwise-pyqs',
-        label: 'Chapterwise PYQs',
-        url: `${prefix}chapterwise-pyqs.html`,
-        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>`
-      },
-      {
-        key: 'pyq-solutions',
-        label: 'PYQ Solutions',
-        url: `${prefix}pyq-solutions.html`,
-        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`
-      },
-      {
-        key: 'quiz',
-        label: 'Quiz',
-        url: `${prefix}quiz.html`,
-        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`
-      },
-      {
-        key: 'bookmarks',
-        label: 'Bookmarks',
-        url: `${prefix}bookmarks.html`,
-        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`
-      }
-    ];
-
     navPlaceholder.innerHTML = `
       <nav class="study-nav-bar" aria-label="Study Resource Categories">
         <div class="study-nav-container">
           <ul class="study-tabs-list">
             ${tabs.map(tab => `
               <li class="study-tab-item">
-                <a href="${tab.url}" class="study-tab-link ${tab.key === activeTabKey ? 'active' : ''}">
+                <a href="${escapeHtml(tab.url)}" class="study-tab-link ${tab.key === activeTabKey ? 'active' : ''}" data-tab-key="${escapeHtml(tab.key)}" data-requires-auth="${tab.requiresAuth ? 'true' : 'false'}" ${tab.isExternal ? 'target="_blank" rel="noopener noreferrer"' : ''}>
                   ${tab.icon}
-                  <span>${tab.label}</span>
+                  <span>${escapeHtml(tab.label)}</span>
                 </a>
               </li>
             `).join('')}
@@ -260,6 +260,129 @@ const UI = (function () {
     renderMobileBottomNav(activeTabKey, tabs);
   }
 
+  function readCachedStudyTabsSync(isPagesDir) {
+    if (typeof sessionStorage === 'undefined') return null;
+    try {
+      const raw = sessionStorage.getItem('bb_cat_v1:study_tabs:visible');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.data)) return null;
+      return parsed.data.map(r => mapTabRecordToNavItem(r, isPagesDir));
+    } catch {
+      return null;
+    }
+  }
+
+  function renderStudyNav(activeTabKey) {
+    const navPlaceholder = document.getElementById('study-nav-placeholder');
+    if (!navPlaceholder) return;
+
+    const isPagesDir = window.location.pathname.includes('/pages/');
+    const initialTabs = readCachedStudyTabsSync(isPagesDir) ||
+      FALLBACK_STUDY_TABS.map(t => mapTabRecordToNavItem(t, isPagesDir));
+
+    paintStudyNavTabs(navPlaceholder, activeTabKey, initialTabs);
+
+    if (window.DbService && typeof window.DbService.getStudyTabs === 'function') {
+      window.DbService.getStudyTabs({ visibleOnly: true })
+        .then(records => {
+          if (!Array.isArray(records)) return;
+          const liveTabs = records.map(r => mapTabRecordToNavItem(r, isPagesDir));
+          const initialSig = initialTabs.map(t => `${t.key}:${t.label}:${t.url}`).join('|');
+          const liveSig = liveTabs.map(t => `${t.key}:${t.label}:${t.url}`).join('|');
+          if (initialSig !== liveSig) {
+            paintStudyNavTabs(navPlaceholder, activeTabKey, liveTabs);
+          }
+        })
+        .catch(err => console.warn('Could not sync study tabs:', err));
+    }
+  }
+
+  async function syncHomePageTabsVisibility() {
+    if (typeof document === 'undefined' || !window.location) return;
+    const pathName = window.location.pathname || '';
+    if (pathName.includes('/pages/') || pathName.includes('/admin/')) return;
+    if (!window.DbService || typeof window.DbService.getStudyTabs !== 'function') return;
+
+    try {
+      const records = await window.DbService.getStudyTabs({ visibleOnly: true });
+      if (!Array.isArray(records)) return;
+      const visibleByKey = new Map(records.map(r => [r.tab_key, r]));
+
+      // Sync homepage feature cards & footer links matching built-in pages
+      const slugToPage = {
+        textbooks: 'textbooks.html',
+        notes: 'notes.html',
+        'short-notes': 'short-notes.html',
+        pyqs: 'pyqs.html',
+        'chapterwise-pyqs': 'chapterwise-pyqs.html',
+        'pyq-solutions': 'pyq-solutions.html',
+        quiz: 'quiz.html',
+        bookmarks: 'bookmarks.html'
+      };
+
+      const featureGrid = document.querySelector('.features-grid');
+      const footerLinksList = document.querySelector('.site-footer .footer-col .footer-links');
+
+      Object.entries(slugToPage).forEach(([tabKey, file]) => {
+        const isVisible = visibleByKey.has(tabKey);
+        const tabRecord = visibleByKey.get(tabKey);
+
+        document.querySelectorAll(`.feature-card a[href*="${file}"]`).forEach(link => {
+          const card = link.closest('.feature-card');
+          if (card) card.classList.toggle('hidden', !isVisible);
+        });
+
+        if (tabKey === 'quiz') {
+          const banner = document.querySelector('.quiz-promo-banner');
+          if (banner) banner.classList.toggle('hidden', !isVisible);
+        }
+
+        document.querySelectorAll(`.site-footer a[href*="${file}"]`).forEach(link => {
+          const li = link.closest('li');
+          if (li) li.classList.toggle('hidden', !isVisible);
+          if (isVisible && tabRecord?.label) {
+            link.textContent = tabRecord.label;
+          }
+        });
+      });
+
+      // Append visible custom tabs into homepage feature grid & footer Study Resources list
+      const customTabs = records.filter(r => !r.is_built_in && !slugToPage[r.tab_key]);
+      if (featureGrid) {
+        featureGrid.querySelectorAll('[data-custom-tab-card]').forEach(el => el.remove());
+        customTabs.forEach(tab => {
+          const href = resolveTabHref(tab.target_url, tab.tab_key, false);
+          const card = document.createElement('div');
+          card.className = 'feature-card';
+          card.setAttribute('data-custom-tab-card', tab.tab_key);
+          card.innerHTML = `
+            <div class="feature-icon-wrapper" style="background: rgba(79, 70, 229, 0.1); color: var(--primary-600);">
+              ${getTabIconSvg(tab.icon_key)}
+            </div>
+            <h3>${escapeHtml(tab.label)}</h3>
+            <p>Explore curated ${escapeHtml(tab.label)} study resources organized by board, class, and subject.</p>
+            <a href="${escapeHtml(href)}" class="btn btn-sm btn-outline" data-requires-auth="${tab.requires_auth !== false ? 'true' : 'false'}" style="margin-top: 1rem;">Open ${escapeHtml(tab.label)} &rarr;</a>
+          `;
+          featureGrid.appendChild(card);
+        });
+      }
+
+      if (footerLinksList) {
+        footerLinksList.querySelectorAll('[data-custom-tab-footer]').forEach(el => el.remove());
+        customTabs.forEach(tab => {
+          const href = resolveTabHref(tab.target_url, tab.tab_key, false);
+          const li = document.createElement('li');
+          li.setAttribute('data-custom-tab-footer', tab.tab_key);
+          li.innerHTML = `<a href="${escapeHtml(href)}" data-requires-auth="${tab.requires_auth !== false ? 'true' : 'false'}">${escapeHtml(tab.label)}</a>`;
+          footerLinksList.appendChild(li);
+        });
+      }
+    } catch (err) {
+      console.warn('Could not sync homepage tab visibility:', err);
+    }
+  }
+
   /* ==========================================================================
      3b. Mobile Sticky Bottom Navigation Bar (<= 768px)
      ========================================================================== */
@@ -267,14 +390,27 @@ const UI = (function () {
     if (typeof document === 'undefined' || !document.body) return;
     const isPagesDir = window.location.pathname.includes('/pages/');
     const prefix = isPagesDir ? '' : 'pages/';
-    const quickKeys = ['textbooks', 'notes', 'pyqs', 'quiz', 'bookmarks'];
     const sourceTabs = Array.isArray(tabs) ? tabs : [];
-    const items = quickKeys
+    const preferredOrder = ['textbooks', 'notes', 'pyqs', 'quiz', 'bookmarks'];
+    const items = preferredOrder
       .map(key => sourceTabs.find(t => t.key === key))
       .filter(Boolean);
-    if (items.length === 0) return;
+
+    // Fill up to 5 slots with any other visible tabs (like Short Notes or newly added custom tabs)
+    for (const tab of sourceTabs) {
+      if (items.length >= 5) break;
+      if (!items.some(i => i.key === tab.key)) {
+        items.push(tab);
+      }
+    }
 
     let bottomNav = document.getElementById('bb-mobile-bottom-nav');
+    if (items.length === 0) {
+      if (bottomNav) bottomNav.remove();
+      document.body.classList.remove('has-bottom-nav');
+      return;
+    }
+
     if (!bottomNav) {
       bottomNav = document.createElement('nav');
       bottomNav.id = 'bb-mobile-bottom-nav';
@@ -285,9 +421,9 @@ const UI = (function () {
     }
 
     bottomNav.innerHTML = items.map(tab => `
-      <a href="${tab.url || (prefix + tab.key + '.html')}" class="bb-bottom-nav-link ${tab.key === activeTabKey ? 'active' : ''}" ${tab.key === activeTabKey ? 'aria-current="page"' : ''}>
+      <a href="${escapeHtml(tab.url || (prefix + tab.key + '.html'))}" class="bb-bottom-nav-link ${tab.key === activeTabKey ? 'active' : ''}" data-requires-auth="${tab.requiresAuth ? 'true' : 'false'}" ${tab.key === activeTabKey ? 'aria-current="page"' : ''}>
         ${tab.icon}
-        <span>${tab.key === 'textbooks' ? 'Books' : tab.label}</span>
+        <span>${escapeHtml(tab.key === 'textbooks' ? 'Books' : tab.label)}</span>
       </a>
     `).join('');
   }
@@ -633,9 +769,11 @@ const UI = (function () {
       const href = link.getAttribute('href');
       if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
 
-      const isProtected = protectedPages.some(page => {
-        return href.endsWith(page) || href.includes(page + '?') || href.includes(page + '#') || href.includes(page + '/');
-      });
+      const isProtected =
+        link.getAttribute('data-requires-auth') === 'true' ||
+        protectedPages.some(page => {
+          return href.endsWith(page) || href.includes(page + '?') || href.includes(page + '#') || href.includes(page + '/');
+        });
 
       if (!isProtected) return;
 
@@ -682,6 +820,7 @@ const UI = (function () {
     initGlobalSearch();
     initProtectedNavigation();
     initLinkPrefetch();
+    syncHomePageTabsVisibility();
 
     document.querySelectorAll('.theme-toggle-btn').forEach(btn => {
       btn.addEventListener('click', toggleTheme);
@@ -695,6 +834,7 @@ const UI = (function () {
     initTheme,
     toggleTheme,
     showToast,
+    getTabIconSvg,
     renderStudyNav,
     renderMobileBottomNav,
     renderSkeletonCards,

@@ -18,7 +18,8 @@
     { "source": "/auth", "destination": "/pages/auth" },
     { "source": "/profile", "destination": "/pages/profile" },
     { "source": "/select", "destination": "/pages/select" },
-    { "source": "/viewer", "destination": "/pages/viewer" }
+    { "source": "/viewer", "destination": "/pages/viewer" },
+    { "source": "/custom-tab", "destination": "/pages/custom-tab" }
   ],
   "headers": [
     {

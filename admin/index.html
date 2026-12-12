@@ -78,6 +78,11 @@
         <span id="admin-nav-msg-badge" class="badge badge-primary hidden" style="margin-left: auto; font-size: 0.7rem;">0</span>
       </button>
 
+      <button class="admin-nav-item" data-tab="study-tabs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="4" rx="1"/><rect x="3" y="10" width="18" height="4" rx="1"/><rect x="3" y="16" width="18" height="4" rx="1"/></svg>
+        <span>Study Tabs</span>
+      </button>
+
       <button class="admin-nav-item" data-tab="uploads">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
         <span>Upload Manager</span>
@@ -622,6 +627,43 @@
               </thead>
               <tbody id="admin-messages-table-body">
                 <tr><td colspan="6" class="text-center text-muted">Loading messages...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 7B: STUDY TABS MANAGEMENT -->
+      <section id="tab-study-tabs" class="admin-tab-pane">
+        <div id="study-tabs-migration-alert" class="admin-alert-box" style="display:none;margin-bottom:1.25rem;padding:1rem 1.25rem;border-radius:12px;border:1px solid rgba(245,158,11,0.45);background:rgba(245,158,11,0.1);color:var(--text-primary);">
+          <strong>Database Setup Required:</strong> The <code>study_tabs</code> table is not yet present in your live Supabase database. Showing default built-in tabs for now. Run <code>supabase/migrations/20261212000000_study_tabs_management.sql</code> in Supabase SQL Editor to persist custom tabs and visibility changes.
+        </div>
+
+        <div class="admin-table-card">
+          <div class="admin-table-header">
+            <div>
+              <h2>Manage Navigation &amp; Study Tabs</h2>
+              <p style="font-size:0.85rem;color:var(--text-secondary);margin-top:0.25rem;">
+                Hide or show built-in study tabs (TextBooks, Notes, Short Notes, PYQs, etc.) or add new custom study tabs across student navigation and uploads.
+              </p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="open-add-study-tab-btn">+ Add New Tab</button>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Tab Name</th>
+                  <th>Key / Route</th>
+                  <th>Mode / Resource Type</th>
+                  <th>Access</th>
+                  <th>Visibility</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admin-study-tabs-tbody">
+                <tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:2rem;">Loading study tabs...</td></tr>
               </tbody>
             </table>
           </div>
@@ -1224,6 +1266,88 @@
       <button type="button" class="btn btn-secondary" data-close-dialog="contact-message-modal">Close</button>
       <button type="button" id="msg-modal-save-status-btn" class="btn btn-primary">Save Status</button>
     </div>
+  </dialog>
+
+  <!-- =====================================================================
+       MODAL 6: Study Tab Editor Dialog
+       ===================================================================== -->
+  <dialog id="study-tab-modal" class="modal">
+    <div class="modal-header">
+      <h3 id="study-tab-modal-title">Add Study Tab</h3>
+      <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="study-tab-modal">&times;</button>
+    </div>
+    <form id="study-tab-modal-form">
+      <div class="modal-body">
+        <input type="hidden" id="tab-edit-id" value="">
+        <input type="hidden" id="tab-edit-builtin" value="false">
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="tab-label-input">Tab Display Name *</label>
+            <input type="text" id="tab-label-input" class="form-control" required maxlength="40" placeholder="e.g., Formula Sheets">
+          </div>
+          <div class="form-group">
+            <label for="tab-key-input">Tab Key (slug) *</label>
+            <input type="text" id="tab-key-input" class="form-control" required maxlength="48" placeholder="e.g., formula_sheets" pattern="^[a-z0-9_-]{2,48}$">
+            <span class="form-hint">Lowercase letters, numbers, underscores or hyphens (2–48 chars).</span>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="tab-mode-select">Tab Behavior *</label>
+            <select id="tab-mode-select" class="form-control" required>
+              <option value="resource">Study Materials Tab (custom PDF / Markdown list)</option>
+              <option value="link">Custom Page Link</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="tab-icon-select">Icon</label>
+            <select id="tab-icon-select" class="form-control">
+              <option value="book">Book (Textbook)</option>
+              <option value="notes">Notes (Document)</option>
+              <option value="bolt">Bolt (Quick / Short)</option>
+              <option value="calendar">Calendar (Papers / Schedule)</option>
+              <option value="list">List (Chapterwise)</option>
+              <option value="check">Check Circle (Solutions)</option>
+              <option value="quiz">Quiz (Practice)</option>
+              <option value="bookmark">Bookmark (Saved)</option>
+              <option value="file">File (Generic PDF)</option>
+              <option value="folder">Folder (Collection)</option>
+              <option value="star">Star (Featured)</option>
+              <option value="award">Award (Top / Exam)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group" id="tab-url-group" style="display:none;">
+          <label for="tab-url-input">Target URL *</label>
+          <input type="text" id="tab-url-input" class="form-control" placeholder="e.g., pages/quiz.html or /pages/custom-tab.html">
+          <span class="form-hint">Same-origin path (relative or starting with /).</span>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="tab-order-input">Display Order</label>
+            <input type="number" id="tab-order-input" class="form-control" value="90" min="1" max="999" required>
+          </div>
+          <div class="form-group" style="display:flex;flex-direction:column;justify-content:center;gap:0.65rem;padding-top:1.25rem;">
+            <label style="display:flex;align-items:center;gap:0.5rem;font-weight:500;cursor:pointer;">
+              <input type="checkbox" id="tab-visible-checkbox" checked>
+              <span>Visible to Students</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:0.5rem;font-weight:500;cursor:pointer;">
+              <input type="checkbox" id="tab-auth-checkbox" checked>
+              <span>Require Student Sign-In</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="study-tab-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="save-study-tab-btn">Save Study Tab</button>
+      </div>
+    </form>
   </dialog>
 
   <script defer src="../js/config.js"></script>

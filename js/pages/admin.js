@@ -12,6 +12,7 @@ const Admin = (function () {
   let cachedChapters = [];
   let cachedQuizQuestions = [];
   let cachedContactMessages = [];
+  let cachedStudyTabs = [];
   let activeContactMsgId = null;
   let bulkParsedValidRows = [];
   let bulkResourceQueue = [];
@@ -27,7 +28,9 @@ const Admin = (function () {
       chapterwise_pyq: 'chapterwise-pyqs',
       pyq_solution: 'pyq-solutions'
     };
-    return map[type] || 'uploads';
+    if (map[type]) return map[type];
+    const clean = String(type || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').replace(/_/g, '-');
+    return clean || 'uploads';
   }
 
   function saveLastResourceContext({ boardId, classId, subjectId, type }) {
@@ -203,6 +206,9 @@ const Admin = (function () {
         case 'openContactMessageModal': return openContactMessageModal(id);
         case 'updateMessageStatus': return updateMessageStatus(id, arg);
         case 'deleteContactMessage': return deleteContactMessage(id);
+        case 'editStudyTab': return editStudyTab(id);
+        case 'toggleStudyTabVisibility': return toggleStudyTabVisibility(id, boolArg);
+        case 'deleteStudyTab': return deleteStudyTab(id);
       }
     });
 
@@ -222,6 +228,7 @@ const Admin = (function () {
       content: 'Content Manager',
       quiz: 'Quiz Question Bank Management',
       messages: 'Student Messages & Support Inbox',
+      'study-tabs': 'Manage Study Tabs',
       uploads: 'Upload Manager (Storage)',
       preview: 'Student Viewer Simulator'
     };
@@ -234,6 +241,7 @@ const Admin = (function () {
     if (tabKey === 'content') loadContent();
     if (tabKey === 'quiz') loadQuizQuestions();
     if (tabKey === 'messages') loadContactMessages();
+    if (tabKey === 'study-tabs') loadStudyTabs();
     if (tabKey === 'preview') updatePreview();
   }
 
@@ -241,18 +249,21 @@ const Admin = (function () {
      Hierarchy Caches & Shared Cascading Dropdown Helpers
      ========================================================================== */
   async function refreshHierarchyCaches() {
-    const [boards, classes, subjects, chapters] = await Promise.all([
+    const [boards, classes, subjects, chapters, studyTabs] = await Promise.all([
       DbService.getBoards({ activeOnly: false }),
       DbService.getClasses(null, { activeOnly: false }),
       DbService.getSubjects(null, null, { activeOnly: false }),
-      DbService.getChapters(null, { activeOnly: false })
+      DbService.getChapters(null, { activeOnly: false }),
+      DbService.getStudyTabs ? DbService.getStudyTabs({ visibleOnly: false }) : Promise.resolve([])
     ]);
     cachedBoards = boards || [];
     cachedClasses = classes || [];
     cachedSubjects = subjects || [];
     cachedChapters = chapters || [];
+    cachedStudyTabs = studyTabs || [];
 
     syncAllCurriculumFilters();
+    syncResourceTypeSelects();
   }
 
   function fillSelect(selectEl, items, { placeholder = null, labelFn = i => i.name, valueFn = i => i.id, preserveValue = true } = {}) {
@@ -410,6 +421,64 @@ const Admin = (function () {
       classSel: document.getElementById('bulk-res-class-select'),
       subjectSel: document.getElementById('bulk-res-subject-select'),
       isFilter: false
+    });
+  }
+
+  function getConfiguredResourceTypeOptions() {
+    const fallback = [
+      { value: 'textbook', label: 'Textbook', isVisible: true },
+      { value: 'notes', label: 'Notes', isVisible: true },
+      { value: 'short_notes', label: 'Short Notes', isVisible: true },
+      { value: 'pyq', label: 'PYQ', isVisible: true },
+      { value: 'chapterwise_pyq', label: 'Chapterwise PYQ', isVisible: true },
+      { value: 'pyq_solution', label: 'PYQ Solution', isVisible: true }
+    ];
+    if (!Array.isArray(cachedStudyTabs) || cachedStudyTabs.length === 0) return fallback;
+
+    const seen = new Set();
+    const list = [];
+    cachedStudyTabs.forEach(tab => {
+      if (!tab.resource_type) return;
+      if (seen.has(tab.resource_type)) return;
+      seen.add(tab.resource_type);
+      list.push({
+        value: tab.resource_type,
+        label: tab.is_visible === false ? `${tab.label} (Hidden)` : tab.label,
+        isVisible: tab.is_visible !== false
+      });
+    });
+    return list.length ? list : fallback;
+  }
+
+  function syncResourceTypeSelects() {
+    const options = getConfiguredResourceTypeOptions();
+    const targets = [
+      { el: document.getElementById('admin-content-type-filter'), includeAll: true },
+      { el: document.getElementById('res-type-select'), includeAll: false },
+      { el: document.getElementById('bulk-res-type-select'), includeAll: false }
+    ];
+
+    targets.forEach(({ el, includeAll }) => {
+      if (!el) return;
+      const prev = el.value;
+      el.innerHTML = '';
+      if (includeAll) {
+        const allOpt = document.createElement('option');
+        allOpt.value = '';
+        allOpt.textContent = 'All Types';
+        el.appendChild(allOpt);
+      }
+      options.forEach(item => {
+        const opt = document.createElement('option');
+        opt.value = item.value;
+        opt.textContent = item.label;
+        el.appendChild(opt);
+      });
+      if (prev && Array.from(el.options).some(o => o.value === prev)) {
+        el.value = prev;
+      } else if (!includeAll && options.length) {
+        el.value = options[0].value;
+      }
     });
   }
 
@@ -724,7 +793,7 @@ const Admin = (function () {
             ${r.marks ? `<span style="font-size: 0.75rem; color: var(--text-muted); margin-left: 0.5rem;">Marks: ${r.marks}</span>` : ''}
             ${storageBadge ? `<div>${storageBadge}</div>` : ''}
           </td>
-          <td><span class="badge badge-primary">${UI.escapeHtml(r.type.toUpperCase().replace('_', ' '))}</span></td>
+          <td><span class="badge badge-primary">${UI.escapeHtml(r.type.toUpperCase().replace(/_/g, ' '))}</span></td>
           <td style="font-size: 0.82rem;">
             <div style="font-weight: 600;">${UI.escapeHtml(r.subjects?.name || 'Subject')}</div>
             <div class="text-muted">${UI.escapeHtml(board?.code || '')} ${cls ? '• ' + UI.escapeHtml(cls.name) : ''}</div>
@@ -2099,6 +2168,263 @@ const Admin = (function () {
         document.getElementById('contact-message-modal').close();
       }
     });
+
+    // Study Tabs management modal & controls
+    document.getElementById('open-add-study-tab-btn')?.addEventListener('click', openAddStudyTabModal);
+
+    const tabLabelInput = document.getElementById('tab-label-input');
+    const tabKeyInput = document.getElementById('tab-key-input');
+    const tabModeSelect = document.getElementById('tab-mode-select');
+    const tabUrlGroup = document.getElementById('tab-url-group');
+    const tabUrlInput = document.getElementById('tab-url-input');
+
+    const syncTabModalModeFields = () => {
+      const isLink = tabModeSelect?.value === 'link';
+      if (tabUrlGroup) tabUrlGroup.style.display = isLink ? 'block' : 'none';
+      if (tabUrlInput) tabUrlInput.required = isLink;
+    };
+
+    tabModeSelect?.addEventListener('change', syncTabModalModeFields);
+
+    tabKeyInput?.addEventListener('input', () => {
+      tabKeyInput.dataset.manuallyEdited = 'true';
+    });
+
+    tabLabelInput?.addEventListener('input', () => {
+      const isEdit = Boolean(document.getElementById('tab-edit-id')?.value);
+      const isBuiltIn = document.getElementById('tab-edit-builtin')?.value === 'true';
+      if (isEdit || isBuiltIn || !tabKeyInput || tabKeyInput.dataset.manuallyEdited === 'true') return;
+      const slug = String(tabLabelInput.value || '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 48);
+      tabKeyInput.value = slug;
+    });
+
+    document.getElementById('study-tab-modal-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const saveBtn = document.getElementById('save-study-tab-btn');
+      if (saveBtn) saveBtn.disabled = true;
+
+      try {
+        const editId = document.getElementById('tab-edit-id').value.trim() || undefined;
+        const isBuiltIn = document.getElementById('tab-edit-builtin').value === 'true';
+        const existingTab = cachedStudyTabs.find(t => t.id === editId || t.tab_key === document.getElementById('tab-key-input').value.trim());
+
+        const payload = {
+          id: editId,
+          is_built_in: isBuiltIn,
+          tab_key: document.getElementById('tab-key-input').value.trim().toLowerCase(),
+          label: document.getElementById('tab-label-input').value.trim(),
+          mode: isBuiltIn ? (existingTab?.resource_type ? 'resource' : 'link') : document.getElementById('tab-mode-select').value,
+          icon_key: document.getElementById('tab-icon-select').value,
+          target_url: isBuiltIn ? existingTab?.target_url : document.getElementById('tab-url-input').value.trim(),
+          resource_type: isBuiltIn ? existingTab?.resource_type : undefined,
+          display_order: parseInt(document.getElementById('tab-order-input').value, 10) || 90,
+          is_visible: document.getElementById('tab-visible-checkbox').checked,
+          requires_auth: isBuiltIn && existingTab?.tab_key === 'textbooks'
+            ? false
+            : document.getElementById('tab-auth-checkbox').checked
+        };
+
+        await DbService.saveStudyTab(payload);
+        UI.showToast('Study tab saved successfully!', 'success');
+        document.getElementById('study-tab-modal').close();
+        await refreshHierarchyCaches();
+        await loadStudyTabs();
+      } catch (err) {
+        UI.showToast('Error saving study tab: ' + err.message, 'error');
+      } finally {
+        if (saveBtn) saveBtn.disabled = false;
+      }
+    });
+  }
+
+  /* ==========================================================================
+     Tab 9: Study Tabs Management
+     ========================================================================== */
+  async function loadStudyTabs() {
+    const tbody = document.getElementById('admin-study-tabs-tbody');
+    const alertBox = document.getElementById('study-tabs-migration-alert');
+    if (!tbody) return;
+
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:2rem;">Loading study tabs...</td></tr>';
+
+    try {
+      const tabs = await DbService.getStudyTabs({ visibleOnly: false });
+      cachedStudyTabs = Array.isArray(tabs) ? tabs : [];
+      syncResourceTypeSelects();
+
+      if (alertBox) {
+        alertBox.style.display = tabs?._schemaMissing ? 'block' : 'none';
+      }
+
+      if (cachedStudyTabs.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:2rem;">No study tabs configured yet.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = cachedStudyTabs.map(tab => {
+        const iconHtml = typeof UI.getTabIconSvg === 'function' ? UI.getTabIconSvg(tab.icon_key) : '';
+        const modeBadge = tab.resource_type
+          ? `<span class="badge badge-primary">Material (${UI.escapeHtml(tab.resource_type)})</span>`
+          : '<span class="badge badge-secondary">Page Link</span>';
+        const accessBadge = tab.requires_auth === false
+          ? '<span class="badge badge-success">Public</span>'
+          : '<span class="badge badge-warning">Sign-In Required</span>';
+        const visBadge = tab.is_visible !== false
+          ? '<span class="badge badge-success">Visible</span>'
+          : '<span class="badge badge-danger">Hidden</span>';
+        const toggleText = tab.is_visible !== false ? 'Hide' : 'Show';
+        const nextVis = tab.is_visible === false;
+        const typeTag = tab.is_built_in
+          ? '<span style="font-size:0.72rem;color:var(--text-muted);margin-left:0.35rem;">(Built-in)</span>'
+          : '<span style="font-size:0.72rem;color:var(--primary-500);margin-left:0.35rem;">(Custom)</span>';
+
+        return `
+          <tr>
+            <td style="font-weight:600;width:70px;">#${Number(tab.display_order) || 0}</td>
+            <td>
+              <div style="display:flex;align-items:center;gap:0.5rem;font-weight:600;">
+                <span style="display:inline-flex;color:var(--primary-500);">${iconHtml}</span>
+                <span>${UI.escapeHtml(tab.label)}</span>
+                ${typeTag}
+              </div>
+            </td>
+            <td style="font-size:0.82rem;">
+              <div><code>${UI.escapeHtml(tab.tab_key)}</code></div>
+              <div class="text-muted">${UI.escapeHtml(tab.target_url)}</div>
+            </td>
+            <td>${modeBadge}</td>
+            <td>${accessBadge}</td>
+            <td>${visBadge}</td>
+            <td>
+              <div class="action-buttons-cell">
+                <button type="button" class="btn btn-sm ${tab.is_visible !== false ? 'btn-ghost' : 'btn-outline'}" data-admin-action="toggleStudyTabVisibility" data-id="${UI.escapeHtml(tab.id || tab.tab_key)}" data-arg="${nextVis}">${toggleText}</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-admin-action="editStudyTab" data-id="${UI.escapeHtml(tab.id || tab.tab_key)}">Edit</button>
+                ${tab.is_built_in ? '' : `<button type="button" class="btn btn-sm btn-danger" data-admin-action="deleteStudyTab" data-id="${UI.escapeHtml(tab.id)}">Delete</button>`}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--danger-500);padding:2rem;">Failed to load study tabs: ${UI.escapeHtml(err.message)}</td></tr>`;
+    }
+  }
+
+  function openAddStudyTabModal() {
+    const form = document.getElementById('study-tab-modal-form');
+    form?.reset();
+    document.getElementById('study-tab-modal-title').textContent = 'Add New Study Tab';
+    document.getElementById('tab-edit-id').value = '';
+    document.getElementById('tab-edit-builtin').value = 'false';
+
+    const keyInput = document.getElementById('tab-key-input');
+    const modeSelect = document.getElementById('tab-mode-select');
+    const urlGroup = document.getElementById('tab-url-group');
+    const urlInput = document.getElementById('tab-url-input');
+    const authCheckbox = document.getElementById('tab-auth-checkbox');
+
+    if (keyInput) {
+      keyInput.disabled = false;
+      keyInput.value = '';
+      delete keyInput.dataset.manuallyEdited;
+    }
+    if (modeSelect) {
+      modeSelect.disabled = false;
+      modeSelect.value = 'resource';
+    }
+    if (urlGroup) urlGroup.style.display = 'none';
+    if (urlInput) {
+      urlInput.required = false;
+      urlInput.value = '';
+    }
+    if (authCheckbox) {
+      authCheckbox.disabled = false;
+      authCheckbox.checked = true;
+    }
+
+    const nextOrder = cachedStudyTabs.length
+      ? Math.max(...cachedStudyTabs.map(t => Number(t.display_order) || 0)) + 10
+      : 90;
+    document.getElementById('tab-order-input').value = nextOrder;
+    document.getElementById('tab-visible-checkbox').checked = true;
+    document.getElementById('tab-icon-select').value = 'file';
+    document.getElementById('study-tab-modal').showModal();
+  }
+
+  function editStudyTab(idOrKey) {
+    const tab = cachedStudyTabs.find(t => t.id === idOrKey || t.tab_key === idOrKey);
+    if (!tab) return;
+
+    document.getElementById('study-tab-modal-title').textContent = tab.is_built_in
+      ? `Customize Built-in Tab: ${tab.label}`
+      : `Edit Study Tab: ${tab.label}`;
+    document.getElementById('tab-edit-id').value = tab.id || '';
+    document.getElementById('tab-edit-builtin').value = tab.is_built_in ? 'true' : 'false';
+    document.getElementById('tab-label-input').value = tab.label || '';
+
+    const keyInput = document.getElementById('tab-key-input');
+    const modeSelect = document.getElementById('tab-mode-select');
+    const urlGroup = document.getElementById('tab-url-group');
+    const urlInput = document.getElementById('tab-url-input');
+    const authCheckbox = document.getElementById('tab-auth-checkbox');
+
+    if (keyInput) {
+      keyInput.value = tab.tab_key || '';
+      keyInput.disabled = Boolean(tab.is_built_in);
+      keyInput.dataset.manuallyEdited = 'true';
+    }
+
+    const mode = tab.resource_type ? 'resource' : 'link';
+    if (modeSelect) {
+      modeSelect.value = mode;
+      modeSelect.disabled = Boolean(tab.is_built_in);
+    }
+
+    const showUrl = !tab.is_built_in && mode === 'link';
+    if (urlGroup) urlGroup.style.display = showUrl ? 'block' : 'none';
+    if (urlInput) {
+      urlInput.value = tab.target_url || '';
+      urlInput.required = showUrl;
+    }
+
+    document.getElementById('tab-icon-select').value = tab.icon_key || 'file';
+    document.getElementById('tab-order-input').value = Number(tab.display_order) || 10;
+    document.getElementById('tab-visible-checkbox').checked = tab.is_visible !== false;
+
+    if (authCheckbox) {
+      authCheckbox.checked = tab.requires_auth !== false;
+      authCheckbox.disabled = Boolean(tab.is_built_in && tab.tab_key === 'textbooks');
+    }
+
+    document.getElementById('study-tab-modal').showModal();
+  }
+
+  async function toggleStudyTabVisibility(idOrKey, nextVisible) {
+    try {
+      await DbService.toggleStudyTabVisibility(idOrKey, nextVisible);
+      UI.showToast(nextVisible ? 'Tab is now visible to students.' : 'Tab hidden from student navigation.', 'info');
+      await refreshHierarchyCaches();
+      await loadStudyTabs();
+    } catch (err) {
+      UI.showToast('Failed to update tab visibility: ' + err.message, 'error');
+    }
+  }
+
+  async function deleteStudyTab(id) {
+    if (!confirm('Delete this custom study tab? Existing resources using this type will remain in the database.')) return;
+    try {
+      await DbService.deleteStudyTab(id);
+      UI.showToast('Custom study tab deleted.', 'info');
+      await refreshHierarchyCaches();
+      await loadStudyTabs();
+    } catch (err) {
+      UI.showToast('Failed to delete study tab: ' + err.message, 'error');
+    }
   }
 
   /* ==========================================================================
@@ -2387,7 +2713,16 @@ const Admin = (function () {
     syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false, chapterOptionalLabel: '-- General / No Chapter --' });
     chSel.value = r.chapter_id || '';
 
-    document.getElementById('res-type-select').value = r.type;
+    const typeSel = document.getElementById('res-type-select');
+    if (typeSel && r.type) {
+      if (!Array.from(typeSel.options).some(o => o.value === r.type)) {
+        const extraOpt = document.createElement('option');
+        extraOpt.value = r.type;
+        extraOpt.textContent = r.type.replace(/_/g, ' ');
+        typeSel.appendChild(extraOpt);
+      }
+      typeSel.value = r.type;
+    }
     document.getElementById('res-year-input').value = r.year || '';
     document.getElementById('res-marks-input').value = r.marks || '';
     document.getElementById('res-title-input').value = r.title;
@@ -2628,6 +2963,9 @@ const Admin = (function () {
     openContactMessageModal,
     updateMessageStatus,
     deleteContactMessage,
+    editStudyTab,
+    toggleStudyTabVisibility,
+    deleteStudyTab,
     migrateLegacyTextbooks
   };
 })();

@@ -862,8 +862,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         chapterwise_pyq: 'chapterwise-pyqs.html',
         pyq_solution: 'pyq-solutions.html'
       };
-      const targetPage = exitRoutes[contentType] || 'chapterwise-pyqs.html';
-      exitBtn.href = subjectId ? `${targetPage}?subjectId=${encodeURIComponent(subjectId)}` : targetPage;
+      const targetPage = exitRoutes[contentType] || `custom-tab.html?tab=${encodeURIComponent(String(contentType || '').replace(/_/g, '-'))}`;
+      const sep = targetPage.includes('?') ? '&' : '?';
+      exitBtn.href = subjectId ? `${targetPage}${sep}subjectId=${encodeURIComponent(subjectId)}` : targetPage;
       exitBtn.title = `Back to ${contentType.toUpperCase().replaceAll('_', ' ')}`;
     }
 

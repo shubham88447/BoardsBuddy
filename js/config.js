@@ -48,7 +48,8 @@ const CONFIG = {
     MOCK_DB_SUBJECTS: 'boardsbuddy_mock_subjects_v1',
     MOCK_DB_QUIZ_QUESTIONS: 'boardsbuddy_mock_quiz_questions_v1',
     MOCK_DB_QUIZ_ATTEMPTS: 'boardsbuddy_mock_quiz_attempts_v1',
-    MOCK_DB_CONTACT_MESSAGES: 'boardsbuddy_mock_contact_messages_v1'
+    MOCK_DB_CONTACT_MESSAGES: 'boardsbuddy_mock_contact_messages_v1',
+    MOCK_DB_STUDY_TABS: 'boardsbuddy_mock_study_tabs_v1'
   }
 };
 

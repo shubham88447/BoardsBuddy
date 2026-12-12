@@ -7,6 +7,7 @@
 create extension if not exists "uuid-ossp";
 
 -- 2. Clean Existing Tables (if re-running setup)
+drop table if exists public.study_tabs cascade;
 drop table if exists public.contact_messages cascade;
 drop table if exists public.quiz_bookmarks cascade;
 drop table if exists public.quiz_responses cascade;
@@ -103,7 +104,7 @@ create table public.chapters (
 -- G. Resources Table (TextBooks, Notes, Short Notes, PYQs, Chapterwise PYQs, Solutions)
 create table public.resources (
   id uuid default uuid_generate_v4() primary key,
-  type text not null check (type in ('textbook', 'notes', 'short_notes', 'pyq', 'chapterwise_pyq', 'pyq_solution')),
+  type text not null check (type ~ '^[a-z0-9_]{2,48}$'),
   board_id uuid references public.boards(id) on delete cascade not null,
   class_id uuid references public.classes(id) on delete cascade not null,
   subject_id uuid references public.subjects(id) on delete cascade not null,
@@ -226,6 +227,22 @@ create table public.contact_messages (
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
+-- O. Study Navigation Tabs (Admin-configurable visible/hidden & custom tabs)
+create table public.study_tabs (
+  id uuid default uuid_generate_v4() primary key,
+  tab_key text not null unique check (tab_key ~ '^[a-z0-9-]{2,48}$'),
+  label text not null,
+  icon_key text not null default 'file',
+  resource_type text check (resource_type is null or resource_type ~ '^[a-z0-9_]{2,48}$'),
+  target_url text,
+  is_built_in boolean not null default false,
+  is_visible boolean not null default true,
+  requires_auth boolean not null default true,
+  display_order integer not null default 100,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
 -- ============================================================================
 -- 4. Indexes for High Performance
 -- ============================================================================
@@ -328,6 +345,7 @@ alter table public.quiz_attempts enable row level security;
 alter table public.quiz_responses enable row level security;
 alter table public.quiz_bookmarks enable row level security;
 alter table public.contact_messages enable row level security;
+alter table public.study_tabs enable row level security;
 
 -- Profiles Policies
 create policy "Users can view own profile or admin can view all"
@@ -529,6 +547,40 @@ create policy "Admin can update contact messages"
 create policy "Admin can delete contact messages"
   on public.contact_messages for delete
   using (public.is_admin());
+
+-- Study Tabs Policies
+create policy "Public can view visible study tabs"
+  on public.study_tabs for select to public
+  using (is_visible = true);
+
+create policy "Admins can view all study tabs"
+  on public.study_tabs for select to authenticated
+  using (public.is_admin());
+
+create policy "Admin can insert study tabs"
+  on public.study_tabs for insert to authenticated
+  with check (public.is_admin());
+
+create policy "Admin can update study tabs"
+  on public.study_tabs for update to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+create policy "Admin can delete custom study tabs"
+  on public.study_tabs for delete to authenticated
+  using (public.is_admin() and is_built_in = false);
+
+insert into public.study_tabs (tab_key, label, icon_key, resource_type, target_url, is_built_in, is_visible, requires_auth, display_order)
+values
+  ('textbooks', 'TextBooks', 'book', 'textbook', 'pages/textbooks.html', true, true, false, 10),
+  ('notes', 'Notes', 'notes', 'notes', 'pages/notes.html', true, true, true, 20),
+  ('short-notes', 'Short Notes', 'bolt', 'short_notes', 'pages/short-notes.html', true, true, true, 30),
+  ('pyqs', 'PYQs', 'calendar', 'pyq', 'pages/pyqs.html', true, true, true, 40),
+  ('chapterwise-pyqs', 'Chapterwise PYQs', 'list', 'chapterwise_pyq', 'pages/chapterwise-pyqs.html', true, true, true, 50),
+  ('pyq-solutions', 'PYQ Solutions', 'check', 'pyq_solution', 'pages/pyq-solutions.html', true, true, true, 60),
+  ('quiz', 'Quiz', 'quiz', null, 'pages/quiz.html', true, true, true, 70),
+  ('bookmarks', 'Bookmarks', 'bookmark', null, 'pages/bookmarks.html', true, true, true, 80)
+on conflict (tab_key) do nothing;
 
 create or replace function public.get_user_bookmarked_quiz_items()
 returns jsonb
