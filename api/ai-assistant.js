@@ -85,6 +85,8 @@ function getServerConfig() {
   const geminiApiKey = cleanEnv(process.env.GEMINI_API_KEY);
   const rawModel = cleanEnv(process.env.GEMINI_MODEL || 'gemini-flash-lite-latest');
   const geminiModel = rawModel.replace(/[^a-zA-Z0-9._-]/g, '') || 'gemini-flash-lite-latest';
+  const rawFallback = cleanEnv(process.env.GEMINI_FALLBACK_MODEL || '');
+  const geminiFallbackModel = rawFallback.replace(/[^a-zA-Z0-9._-]/g, '');
   const rawGemmaThinking = cleanEnv(process.env.GEMMA_THINKING_LEVEL || 'MINIMAL').toUpperCase();
   const gemmaThinkingLevel = rawGemmaThinking === 'HIGH' ? 'HIGH' : 'MINIMAL';
 
@@ -93,6 +95,7 @@ function getServerConfig() {
     serviceRoleKey,
     geminiApiKey,
     geminiModel,
+    geminiFallbackModel: geminiFallbackModel && geminiFallbackModel !== geminiModel ? geminiFallbackModel : '',
     gemmaThinkingLevel
   };
 }
@@ -205,6 +208,123 @@ async function handleGetStatus(req, res, user, cfg) {
       error: 'Unable to check AI Study Assistant availability right now.'
     });
   }
+}
+
+function buildModelPayload({ model, cfg, historyContents, userParts, language, cleanContext, maxOutputTokens }) {
+  const systemPromptText = buildSystemPrompt({ language, context: cleanContext });
+  const isGemmaModel = /^gemma-/i.test(model);
+  const isGemma4Model = /^gemma-4/i.test(model);
+
+  const generationConfig = {
+    temperature: 0.35,
+    maxOutputTokens
+  };
+  if (isGemma4Model) {
+    // Gemma 4 defaults to heavy chain-of-thought reasoning which causes 20-40s latency and timeouts.
+    // MINIMAL keeps responses fast (~2-5s) and preserves 16K TPM free-tier headroom.
+    generationConfig.thinkingConfig = {
+      thinkingLevel: cfg.gemmaThinkingLevel
+    };
+  }
+
+  if (isGemmaModel) {
+    return {
+      contents: historyContents.length > 0
+        ? [
+            { role: 'user', parts: [{ text: `Follow these instructions strictly:\n${systemPromptText}` }] },
+            { role: 'model', parts: [{ text: 'Understood.' }] },
+            ...historyContents,
+            { role: 'user', parts: userParts }
+          ]
+        : [
+            {
+              role: 'user',
+              parts: [{ text: `${systemPromptText}\n\n---\n\n${userParts[0].text}` }, ...userParts.slice(1)]
+            }
+          ],
+      generationConfig
+    };
+  }
+
+  return {
+    systemInstruction: {
+      parts: [{ text: systemPromptText }]
+    },
+    contents: [
+      ...historyContents,
+      { role: 'user', parts: userParts }
+    ],
+    generationConfig
+  };
+}
+
+async function invokeGoogleAiModel({ cfg, model, historyContents, userParts, language, cleanContext, maxOutputTokens, timeoutMs }) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const requestPayload = buildModelPayload({
+    model,
+    cfg,
+    historyContents,
+    userParts,
+    language,
+    cleanContext,
+    maxOutputTokens
+  });
+
+  const controller = new AbortController();
+  const timeoutHandle = setTimeout(() => controller.abort(), timeoutMs);
+
+  let resp;
+  let data = null;
+
+  try {
+    resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': cfg.geminiApiKey
+      },
+      signal: controller.signal,
+      body: JSON.stringify(requestPayload)
+    });
+    data = await resp.json().catch(() => null);
+  } catch (networkErr) {
+    clearTimeout(timeoutHandle);
+    return {
+      ok: false,
+      model,
+      isTimeout: networkErr?.name === 'AbortError',
+      isNetworkError: true,
+      errStatus: 504,
+      providerStatus: '',
+      providerMsg: '',
+      isQuotaError: false
+    };
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
+
+  if (!resp.ok) {
+    const errStatus = resp.status;
+    const providerStatus = String(data?.error?.status || '');
+    const providerMsg = String(data?.error?.message || '').slice(0, 200);
+    const isQuotaError =
+      errStatus === 429 ||
+      providerStatus === 'RESOURCE_EXHAUSTED' ||
+      /quota|rate limit|resource exhausted/i.test(providerMsg);
+
+    return {
+      ok: false,
+      model,
+      isTimeout: false,
+      isNetworkError: false,
+      errStatus,
+      providerStatus,
+      providerMsg,
+      isQuotaError
+    };
+  }
+
+  return { ok: true, model, data };
 }
 
 async function handleAskQuestion(req, res, user, cfg) {
@@ -356,107 +476,46 @@ async function handleAskQuestion(req, res, user, cfg) {
     userParts.push(parsedImagePart);
   }
 
-  const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.geminiModel)}:generateContent`;
   const maxOutputTokens = Math.min(Math.max(Number(quota.max_output_tokens) || 700, 128), 1500);
-  const systemPromptText = buildSystemPrompt({ language, context: cleanContext });
-  const isGemmaModel = /^gemma-/i.test(cfg.geminiModel);
-  const isGemma4Model = /^gemma-4/i.test(cfg.geminiModel);
+  const hasFallback = Boolean(cfg.geminiFallbackModel);
+  const primaryTimeoutMs = hasFallback ? 14000 : GEMINI_TIMEOUT_MS;
 
-  const generationConfig = {
-    temperature: 0.35,
-    maxOutputTokens
-  };
-  if (isGemma4Model) {
-    // Gemma 4 defaults to heavy chain-of-thought reasoning which causes 20-40s latency and timeouts.
-    // MINIMAL keeps responses fast (~2-5s) and preserves 16K TPM free-tier headroom.
-    generationConfig.thinkingConfig = {
-      thinkingLevel: cfg.gemmaThinkingLevel
-    };
+  let aiResult = await invokeGoogleAiModel({
+    cfg,
+    model: cfg.geminiModel,
+    historyContents,
+    userParts,
+    language,
+    cleanContext,
+    maxOutputTokens,
+    timeoutMs: primaryTimeoutMs
+  });
+
+  // Never retry or fall back on 429 quota errors.
+  // Only fall back to an administrator-configured free fallback model when primary hits 503 overload or times out.
+  if (!aiResult.ok && !aiResult.isQuotaError && hasFallback && (aiResult.errStatus === 503 || aiResult.isTimeout)) {
+    console.warn(`[AI Assistant] Primary model ${cfg.geminiModel} returned ${aiResult.errStatus || 'timeout'}; trying configured free fallback ${cfg.geminiFallbackModel}.`);
+    aiResult = await invokeGoogleAiModel({
+      cfg,
+      model: cfg.geminiFallbackModel,
+      historyContents,
+      userParts,
+      language,
+      cleanContext,
+      maxOutputTokens,
+      timeoutMs: 12000
+    });
   }
 
-  const requestPayload = isGemmaModel
-    ? {
-        contents: historyContents.length > 0
-          ? [
-              { role: 'user', parts: [{ text: `Follow these instructions strictly:\n${systemPromptText}` }] },
-              { role: 'model', parts: [{ text: 'Understood.' }] },
-              ...historyContents,
-              { role: 'user', parts: userParts }
-            ]
-          : [
-              {
-                role: 'user',
-                parts: [{ text: `${systemPromptText}\n\n---\n\n${userParts[0].text}` }, ...userParts.slice(1)]
-              }
-            ],
-        generationConfig
-      }
-    : {
-        systemInstruction: {
-          parts: [{ text: systemPromptText }]
-        },
-        contents: [
-          ...historyContents,
-          { role: 'user', parts: userParts }
-        ],
-        generationConfig
-      };
-
-  const controller = new AbortController();
-  const timeoutHandle = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
-
-  let geminiResp;
-  let geminiData = null;
-
-  try {
-    geminiResp = await fetch(geminiEndpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': cfg.geminiApiKey
-      },
-      signal: controller.signal,
-      body: JSON.stringify(requestPayload)
-    });
-
-    geminiData = await geminiResp.json().catch(() => null);
-  } catch (networkErr) {
-    clearTimeout(timeoutHandle);
-    await callSupabaseRpc('refund_ai_quota', { p_user_id: user.id }, cfg).catch(() => {});
-    const isTimeout = networkErr?.name === 'AbortError';
-    return sendJson(res, 504, {
-      ok: false,
-      reason: isTimeout ? 'timeout' : 'network_error',
-      usage: {
-        used: Math.max(0, (quota.user_used || 1) - 1),
-        limit: quota.user_limit || 3,
-        remaining: Math.min(quota.user_limit || 3, (quota.user_remaining || 0) + 1)
-      },
-      error: isTimeout
-        ? 'The AI response took too long. Please try again with a shorter question.'
-        : 'Network error reaching the AI provider. Please try again.'
-    });
-  } finally {
-    clearTimeout(timeoutHandle);
-  }
-
-  if (!geminiResp.ok) {
-    const errStatus = geminiResp.status;
-    const providerStatus = String(geminiData?.error?.status || '');
-    const providerMsg = String(geminiData?.error?.message || '').slice(0, 200);
-    const isQuotaError =
-      errStatus === 429 ||
-      providerStatus === 'RESOURCE_EXHAUSTED' ||
-      /quota|rate limit|resource exhausted/i.test(providerMsg);
-
+  if (!aiResult.ok) {
     // Refund the reservation slot cleanly on transient failure so student isn't penalized for server errors
     await callSupabaseRpc('refund_ai_quota', { p_user_id: user.id }, cfg).catch(() => {});
 
-    if (isQuotaError) {
+    if (aiResult.isQuotaError) {
       // Protect free tier globally: pause requests for 15 minutes with zero auto-retries or paid fallback
       await callSupabaseRpc(
         'trip_ai_global_cooldown',
-        { p_minutes: 15, p_reason: providerMsg || 'Gemini 429 RESOURCE_EXHAUSTED' },
+        { p_minutes: 15, p_reason: aiResult.providerMsg || 'Gemini 429 RESOURCE_EXHAUSTED' },
         cfg
       ).catch(() => {});
 
@@ -472,8 +531,26 @@ async function handleAskQuestion(req, res, user, cfg) {
       });
     }
 
+    if (aiResult.isNetworkError) {
+      return sendJson(res, 504, {
+        ok: false,
+        reason: aiResult.isTimeout ? 'timeout' : 'network_error',
+        usage: {
+          used: Math.max(0, (quota.user_used || 1) - 1),
+          limit: quota.user_limit || 3,
+          remaining: Math.min(quota.user_limit || 3, (quota.user_remaining || 0) + 1)
+        },
+        error: aiResult.isTimeout
+          ? 'The AI response took too long. Please try again with a shorter question.'
+          : 'Network error reaching the AI provider. Please try again.'
+      });
+    }
+
+    const { errStatus, providerStatus, providerMsg, model: failedModel } = aiResult;
     let userFacingError = `AI Study Assistant could not generate a response right now (HTTP ${errStatus}).`;
-    if (errStatus === 404) {
+    if (errStatus === 503) {
+      userFacingError = `Google's free AI server (${failedModel}) is experiencing high demand right now (HTTP 503). Please try again in a few seconds.`;
+    } else if (errStatus === 404) {
       let availableHint = '';
       try {
         const listResp = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
@@ -492,7 +569,7 @@ async function handleAskQuestion(req, res, user, cfg) {
           }
         }
       } catch (_) {}
-      userFacingError = `Model "${cfg.geminiModel}" returned 404 Not Found.${availableHint} Update GEMINI_MODEL in Vercel Environment Variables.`;
+      userFacingError = `Model "${failedModel}" returned 404 Not Found.${availableHint} Update GEMINI_MODEL in Vercel Environment Variables.`;
     } else if (errStatus === 400 || errStatus === 403 || errStatus === 401) {
       const safeDetail = providerMsg.replace(/AIza[0-9A-Za-z_-]{10,}/g, '[redacted-key]');
       userFacingError = `AI request rejected (HTTP ${errStatus}${providerStatus ? ' ' + providerStatus : ''}): ${safeDetail || 'Check GEMINI_API_KEY and API permissions in Google AI Studio.'}`;
@@ -504,7 +581,7 @@ async function handleAskQuestion(req, res, user, cfg) {
       reason: 'provider_error',
       providerHttpStatus: errStatus,
       providerStatus: providerStatus || null,
-      configuredModel: cfg.geminiModel,
+      configuredModel: failedModel,
       usage: {
         used: Math.max(0, (quota.user_used || 1) - 1),
         limit: quota.user_limit || 3,
@@ -513,6 +590,9 @@ async function handleAskQuestion(req, res, user, cfg) {
       error: userFacingError
     });
   }
+
+  const geminiData = aiResult.data;
+  const activeModel = aiResult.model;
 
   const candidate = geminiData?.candidates?.[0];
   const answerText = (candidate?.content?.parts || [])
@@ -551,7 +631,7 @@ async function handleAskQuestion(req, res, user, cfg) {
   return sendJson(res, 200, {
     ok: true,
     answer: answerText,
-    model: cfg.geminiModel,
+    model: activeModel,
     usage: {
       used: quota.user_used,
       limit: quota.user_limit,
