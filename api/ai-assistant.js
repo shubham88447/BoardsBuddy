@@ -86,7 +86,18 @@ function getServerConfig() {
   const rawModel = cleanEnv(process.env.GEMINI_MODEL || 'gemini-flash-lite-latest');
   const geminiModel = rawModel.replace(/[^a-zA-Z0-9._-]/g, '') || 'gemini-flash-lite-latest';
   const rawFallback = cleanEnv(process.env.GEMINI_FALLBACK_MODEL || '');
-  const geminiFallbackModel = rawFallback.replace(/[^a-zA-Z0-9._-]/g, '');
+  let geminiFallbackModels = [];
+  if (rawFallback.toLowerCase() !== 'none') {
+    const parsedList = rawFallback
+      .split(',')
+      .map(s => s.trim().replace(/[^a-zA-Z0-9._-]/g, ''))
+      .filter(m => m && m !== geminiModel);
+    geminiFallbackModels = Array.from(new Set(parsedList));
+    if (/^gemma-/i.test(geminiModel) && !geminiFallbackModels.includes('gemini-flash-lite-latest')) {
+      geminiFallbackModels.push('gemini-flash-lite-latest');
+    }
+    geminiFallbackModels = geminiFallbackModels.slice(0, 2);
+  }
   const rawGemmaThinking = cleanEnv(process.env.GEMMA_THINKING_LEVEL || 'MINIMAL').toUpperCase();
   const gemmaThinkingLevel = rawGemmaThinking === 'HIGH' ? 'HIGH' : 'MINIMAL';
 
@@ -95,7 +106,7 @@ function getServerConfig() {
     serviceRoleKey,
     geminiApiKey,
     geminiModel,
-    geminiFallbackModel: geminiFallbackModel && geminiFallbackModel !== geminiModel ? geminiFallbackModel : '',
+    geminiFallbackModels,
     gemmaThinkingLevel
   };
 }
@@ -520,8 +531,8 @@ async function handleAskQuestion(req, res, user, cfg) {
   }
 
   const maxOutputTokens = Math.min(Math.max(Number(quota.max_output_tokens) || 700, 128), 4096);
-  const hasFallback = Boolean(cfg.geminiFallbackModel);
-  const primaryTimeoutMs = hasFallback ? 14000 : GEMINI_TIMEOUT_MS;
+  const fallbackList = Array.isArray(cfg.geminiFallbackModels) ? cfg.geminiFallbackModels : [];
+  const primaryTimeoutMs = fallbackList.length > 0 ? 12000 : GEMINI_TIMEOUT_MS;
 
   let aiResult = await invokeGoogleAiModel({
     cfg,
@@ -535,18 +546,21 @@ async function handleAskQuestion(req, res, user, cfg) {
   });
 
   // Never retry or fall back on 429 quota errors.
-  // Only fall back to an administrator-configured free fallback model when primary hits 503 overload or times out.
-  if (!aiResult.ok && !aiResult.isQuotaError && hasFallback && (aiResult.errStatus === 503 || aiResult.isTimeout)) {
-    console.warn(`[AI Assistant] Primary model ${cfg.geminiModel} returned ${aiResult.errStatus || 'timeout'}; trying configured free fallback ${cfg.geminiFallbackModel}.`);
+  // Only step through free-tier fallback models on transient 503 overload or timeout.
+  for (const fallbackModel of fallbackList) {
+    if (aiResult.ok || aiResult.isQuotaError || (aiResult.errStatus !== 503 && !aiResult.isTimeout)) {
+      break;
+    }
+    console.warn(`[AI Assistant] Model ${aiResult.model} returned ${aiResult.errStatus || 'timeout'}; trying free fallback ${fallbackModel}.`);
     aiResult = await invokeGoogleAiModel({
       cfg,
-      model: cfg.geminiFallbackModel,
+      model: fallbackModel,
       historyContents,
       userParts,
       language,
       cleanContext,
       maxOutputTokens,
-      timeoutMs: 12000
+      timeoutMs: 11000
     });
   }
 
