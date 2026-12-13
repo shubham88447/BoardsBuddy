@@ -7,6 +7,7 @@
     { "source": "/terms-and-conditions", "destination": "/pages/terms-and-conditions" },
     { "source": "/contact-us", "destination": "/pages/contact-us" },
     { "source": "/returns-refunds", "destination": "/pages/returns-refunds" },
+    { "source": "/dmca-copyright", "destination": "/pages/dmca-copyright" },
     { "source": "/textbooks", "destination": "/pages/textbooks" },
     { "source": "/notes", "destination": "/pages/notes" },
     { "source": "/short-notes", "destination": "/pages/short-notes" },
