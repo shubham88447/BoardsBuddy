@@ -12,7 +12,7 @@
 
 const MAX_BODY_BYTES = 320 * 1024;
 const MAX_VISION_IMAGE_BYTES = 220 * 1024;
-const GEMINI_TIMEOUT_MS = 22000;
+const GEMINI_TIMEOUT_MS = 25000;
 const QUOTA_EXHAUSTED_MESSAGE = 'AI Assistance has reached its current free usage limit. Please try again later.';
 
 function countWords(text) {
@@ -85,12 +85,15 @@ function getServerConfig() {
   const geminiApiKey = cleanEnv(process.env.GEMINI_API_KEY);
   const rawModel = cleanEnv(process.env.GEMINI_MODEL || 'gemini-flash-lite-latest');
   const geminiModel = rawModel.replace(/[^a-zA-Z0-9._-]/g, '') || 'gemini-flash-lite-latest';
+  const rawGemmaThinking = cleanEnv(process.env.GEMMA_THINKING_LEVEL || 'MINIMAL').toUpperCase();
+  const gemmaThinkingLevel = rawGemmaThinking === 'HIGH' ? 'HIGH' : 'MINIMAL';
 
   return {
     supabaseUrl,
     serviceRoleKey,
     geminiApiKey,
-    geminiModel
+    geminiModel,
+    gemmaThinkingLevel
   };
 }
 
@@ -357,6 +360,19 @@ async function handleAskQuestion(req, res, user, cfg) {
   const maxOutputTokens = Math.min(Math.max(Number(quota.max_output_tokens) || 700, 128), 1500);
   const systemPromptText = buildSystemPrompt({ language, context: cleanContext });
   const isGemmaModel = /^gemma-/i.test(cfg.geminiModel);
+  const isGemma4Model = /^gemma-4/i.test(cfg.geminiModel);
+
+  const generationConfig = {
+    temperature: 0.35,
+    maxOutputTokens
+  };
+  if (isGemma4Model) {
+    // Gemma 4 defaults to heavy chain-of-thought reasoning which causes 20-40s latency and timeouts.
+    // MINIMAL keeps responses fast (~2-5s) and preserves 16K TPM free-tier headroom.
+    generationConfig.thinkingConfig = {
+      thinkingLevel: cfg.gemmaThinkingLevel
+    };
+  }
 
   const requestPayload = isGemmaModel
     ? {
@@ -373,10 +389,7 @@ async function handleAskQuestion(req, res, user, cfg) {
                 parts: [{ text: `${systemPromptText}\n\n---\n\n${userParts[0].text}` }, ...userParts.slice(1)]
               }
             ],
-        generationConfig: {
-          temperature: 0.35,
-          maxOutputTokens
-        }
+        generationConfig
       }
     : {
         systemInstruction: {
@@ -386,10 +399,7 @@ async function handleAskQuestion(req, res, user, cfg) {
           ...historyContents,
           { role: 'user', parts: userParts }
         ],
-        generationConfig: {
-          temperature: 0.35,
-          maxOutputTokens
-        }
+        generationConfig
       };
 
   const controller = new AbortController();
