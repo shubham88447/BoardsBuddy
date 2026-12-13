@@ -141,28 +141,28 @@ async function callSupabaseRpc(fnName, params, cfg, userJwt = null) {
 
 function buildSystemPrompt({ language, context }) {
   const langInstruction = language === 'hinglish'
-    ? 'Respond in clear, friendly Hinglish (natural conversational Hindi written in Roman script combined with accurate English scientific/mathematical terms and formulas).'
+    ? 'Respond in clear, friendly Hinglish (natural conversational Hindi in Roman script with accurate English scientific/math terms and formulas).'
     : 'Respond in clear, simple, student-friendly English.';
 
   const contextLines = [];
   if (context.board) contextLines.push(`Board: ${context.board}`);
-  if (context.className) contextLines.push(`Class/Grade: ${context.className}`);
+  if (context.className) contextLines.push(`Class: ${context.className}`);
   if (context.subject) contextLines.push(`Subject: ${context.subject}`);
   if (context.chapter) contextLines.push(`Chapter: ${context.chapter}`);
-  if (context.title) contextLines.push(`Study Material Title: ${context.title}`);
-  if (context.pageNumber) contextLines.push(`Current PDF Page: ${context.pageNumber}`);
+  if (context.title) contextLines.push(`Material: ${context.title}`);
+  if (context.pageNumber) contextLines.push(`Page: ${context.pageNumber}`);
 
   return [
     'You are the BoardsBuddy AI Study Assistant helping school board students understand their study materials.',
     langInstruction,
-    'Strict Accuracy & Pedagogical Rules:',
-    '1. Match the explanation depth to the student\'s class level when provided.',
-    '2. For mathematics, physics, chemistry numericals, and formulas: show calculations clearly step by step, ALWAYS wrap inline math/units in $...$ and standalone equations in $$...$$ (never wrap LaTeX inside backticks), and preserve exact units and terminology.',
-    '3. Keep answers clean and easy to scan: put each bullet item (- ) on its own line, use ### headings sparingly, and format comparisons as standard Markdown tables with each row on its own line.',
-    '4. NEVER fabricate textbook page numbers, syllabus claims, or quote passages that were not provided.',
-    '5. Clearly distinguish between explanations derived directly from a selected/scanned PDF excerpt versus general conceptual knowledge.',
-    '6. If scanned OCR text or a diagram is blurry or missing labels/numbers, clearly state what is unclear and ask the student to confirm before guessing.',
-    contextLines.length ? `Available Study Context:\n${contextLines.join('\n')}` : 'Available Study Context: General board exam preparation.'
+    'Rules:',
+    '1. Match explanation depth to the student\'s class level when provided.',
+    '2. For math/science numericals and formulas: show step-by-step calculations, ALWAYS wrap inline math/units in $...$ and display equations in $$...$$ (never wrap LaTeX in backticks), and keep exact units.',
+    '3. Format cleanly: each bullet (- ) on its own line, ### headings sparingly, and Markdown tables with each row on its own line.',
+    '4. NEVER invent textbook page numbers, syllabus claims, or quotes not provided.',
+    '5. Distinguish explanations derived from a selected/scanned PDF excerpt vs. general knowledge.',
+    '6. If OCR text or a diagram is blurry or missing labels/numbers, state what is unclear and ask the student to confirm rather than guessing.',
+    contextLines.length ? `Study Context:\n${contextLines.join(' | ')}` : 'Study Context: General board exam preparation.'
   ].join('\n\n');
 }
 
@@ -173,7 +173,7 @@ function sanitizeHistory(rawHistory) {
     .filter(item => item && (item.role === 'user' || item.role === 'model') && typeof item.text === 'string' && item.text.trim())
     .map(item => ({
       role: item.role,
-      parts: [{ text: scrubPII(item.text.trim()).slice(0, 900) }]
+      parts: [{ text: scrubPII(item.text.trim()).slice(0, 650) }]
     }));
 }
 
@@ -355,6 +355,42 @@ async function handleAskQuestion(req, res, user, cfg) {
 
   const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.geminiModel)}:generateContent`;
   const maxOutputTokens = Math.min(Math.max(Number(quota.max_output_tokens) || 700, 128), 1500);
+  const systemPromptText = buildSystemPrompt({ language, context: cleanContext });
+  const isGemmaModel = /^gemma-/i.test(cfg.geminiModel);
+
+  const requestPayload = isGemmaModel
+    ? {
+        contents: historyContents.length > 0
+          ? [
+              { role: 'user', parts: [{ text: `Follow these instructions strictly:\n${systemPromptText}` }] },
+              { role: 'model', parts: [{ text: 'Understood.' }] },
+              ...historyContents,
+              { role: 'user', parts: userParts }
+            ]
+          : [
+              {
+                role: 'user',
+                parts: [{ text: `${systemPromptText}\n\n---\n\n${userParts[0].text}` }, ...userParts.slice(1)]
+              }
+            ],
+        generationConfig: {
+          temperature: 0.35,
+          maxOutputTokens
+        }
+      }
+    : {
+        systemInstruction: {
+          parts: [{ text: systemPromptText }]
+        },
+        contents: [
+          ...historyContents,
+          { role: 'user', parts: userParts }
+        ],
+        generationConfig: {
+          temperature: 0.35,
+          maxOutputTokens
+        }
+      };
 
   const controller = new AbortController();
   const timeoutHandle = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
@@ -370,19 +406,7 @@ async function handleAskQuestion(req, res, user, cfg) {
         'x-goog-api-key': cfg.geminiApiKey
       },
       signal: controller.signal,
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: buildSystemPrompt({ language, context: cleanContext }) }]
-        },
-        contents: [
-          ...historyContents,
-          { role: 'user', parts: userParts }
-        ],
-        generationConfig: {
-          temperature: 0.35,
-          maxOutputTokens
-        }
-      })
+      body: JSON.stringify(requestPayload)
     });
 
     geminiData = await geminiResp.json().catch(() => null);
@@ -451,7 +475,7 @@ async function handleAskQuestion(req, res, user, cfg) {
           const flashModels = (listData?.models || [])
             .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
             .map(m => String(m.name || '').replace(/^models\//, ''))
-            .filter(name => /flash/i.test(name))
+            .filter(name => /flash|gemma-4/i.test(name))
             .slice(0, 6);
           if (flashModels.length) {
             availableHint = ` Available Flash models on your key: ${flashModels.join(', ')}.`;
@@ -482,7 +506,8 @@ async function handleAskQuestion(req, res, user, cfg) {
 
   const candidate = geminiData?.candidates?.[0];
   const answerText = (candidate?.content?.parts || [])
-    .map(p => (typeof p?.text === 'string' ? p.text : ''))
+    .filter(p => !p?.thought && typeof p?.text === 'string')
+    .map(p => p.text)
     .join('\n')
     .trim();
 
