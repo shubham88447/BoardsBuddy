@@ -1479,6 +1479,25 @@ const DbService = (function () {
     }
   }
 
+  async function bulkDeleteByIds(tableName, mockStorageKey, mockFallback, ids) {
+    const uniqueIds = Array.from(new Set((Array.isArray(ids) ? ids : []).filter(id => typeof id === 'string' && id.trim())));
+    if (uniqueIds.length === 0) return 0;
+
+    if (bridge.isLive()) {
+      const CHUNK_SIZE = 100;
+      for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+        const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+        const { error } = await bridge.client.from(tableName).delete().in('id', chunk);
+        if (error) throw error;
+      }
+    } else {
+      const idSet = new Set(uniqueIds);
+      const current = getLocalCollection(mockStorageKey, mockFallback);
+      setLocalCollection(mockStorageKey, current.filter(item => !idSet.has(item.id)));
+    }
+    return uniqueIds.length;
+  }
+
   async function deleteResource(id) {
     if (bridge.isLive()) {
       const { error } = await bridge.client.from('resources').delete().eq('id', id);
@@ -1488,6 +1507,10 @@ const DbService = (function () {
       resources = resources.filter(r => r.id !== id);
       setLocalCollection(config.STORAGE_KEYS.MOCK_DB_RESOURCES, resources);
     }
+  }
+
+  async function deleteResourcesBulk(ids) {
+    return bulkDeleteByIds('resources', config.STORAGE_KEYS.MOCK_DB_RESOURCES, mockSeed.resources || [], ids);
   }
 
   async function togglePublishResource(id, isPublished) {
@@ -1667,6 +1690,10 @@ const DbService = (function () {
       questions = questions.filter(q => q.id !== id);
       setLocalCollection(config.STORAGE_KEYS.MOCK_DB_QUIZ_QUESTIONS, questions);
     }
+  }
+
+  async function deleteQuizQuestionsBulk(ids) {
+    return bulkDeleteByIds('quiz_questions', config.STORAGE_KEYS.MOCK_DB_QUIZ_QUESTIONS, mockSeed.quizQuestions || [], ids);
   }
 
   async function bulkInsertQuizQuestions(rows) {
@@ -2361,7 +2388,7 @@ const DbService = (function () {
       is_enabled: settingsData?.is_enabled !== false,
       vision_enabled: settingsData?.vision_enabled === true,
       daily_user_limit: Math.min(50, Math.max(1, parseInt(settingsData?.daily_user_limit, 10) || 3)),
-      daily_global_limit: Math.min(10000, Math.max(1, parseInt(settingsData?.daily_global_limit, 10) || 30)),
+      daily_global_limit: Math.min(100000, Math.max(1, parseInt(settingsData?.daily_global_limit, 10) || 30)),
       max_input_words: Math.min(1000, Math.max(50, parseInt(settingsData?.max_input_words, 10) || 300)),
       max_output_tokens: Math.min(4096, Math.max(128, parseInt(settingsData?.max_output_tokens, 10) || 700)),
       updated_at: new Date().toISOString()
@@ -2435,11 +2462,13 @@ const DbService = (function () {
     deleteChapter: withCatalogInvalidation(deleteChapter),
     saveResource: withCatalogInvalidation(saveResource),
     deleteResource: withCatalogInvalidation(deleteResource),
+    deleteResourcesBulk: withCatalogInvalidation(deleteResourcesBulk),
     togglePublishResource: withCatalogInvalidation(togglePublishResource),
     getQuizQuestions,
     saveQuizQuestion,
     toggleQuizQuestionStatus,
     deleteQuizQuestion,
+    deleteQuizQuestionsBulk,
     bulkInsertQuizQuestions,
     getChapterQuizCounts,
     getPublishedQuizCount,

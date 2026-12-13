@@ -440,10 +440,25 @@
           </div>
         </div>
 
+        <div id="content-bulk-bar" style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;padding:0.6rem 1rem;margin-bottom:0.75rem;background:var(--bg-surface, #fff);border:1px solid var(--border-color, #e2e8f0);border-radius:10px;">
+          <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+            <label style="display:inline-flex;align-items:center;gap:0.45rem;font-size:0.85rem;font-weight:600;cursor:pointer;margin:0;">
+              <input type="checkbox" id="content-select-all-bar" aria-label="Select all displayed study resources">
+              <span>Select All</span>
+            </label>
+            <span class="badge badge-secondary" id="content-selected-count">0 selected</span>
+            <button type="button" class="btn btn-sm btn-ghost hidden" id="content-clear-selection-btn">Clear</button>
+          </div>
+          <button type="button" class="btn btn-sm btn-danger" id="content-bulk-delete-btn" disabled>Delete Selected</button>
+        </div>
+
         <div class="table-container">
           <table class="admin-table">
             <thead>
               <tr>
+                <th style="width:42px;text-align:center;">
+                  <input type="checkbox" id="content-select-all" aria-label="Select all displayed study resources" title="Select all displayed study resources">
+                </th>
                 <th>Title</th>
                 <th>Type</th>
                 <th>Board / Class / Subject</th>
@@ -506,10 +521,25 @@
           </div>
         </div>
 
+        <div id="quiz-bulk-bar" style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;padding:0.6rem 1rem;margin-bottom:0.75rem;background:var(--bg-surface, #fff);border:1px solid var(--border-color, #e2e8f0);border-radius:10px;">
+          <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+            <label style="display:inline-flex;align-items:center;gap:0.45rem;font-size:0.85rem;font-weight:600;cursor:pointer;margin:0;">
+              <input type="checkbox" id="quiz-select-all-bar" aria-label="Select all displayed quiz questions">
+              <span>Select All</span>
+            </label>
+            <span class="badge badge-secondary" id="quiz-selected-count">0 selected</span>
+            <button type="button" class="btn btn-sm btn-ghost hidden" id="quiz-clear-selection-btn">Clear</button>
+          </div>
+          <button type="button" class="btn btn-sm btn-danger" id="quiz-bulk-delete-btn" disabled>Delete Selected</button>
+        </div>
+
         <div class="table-container" style="margin-top: 0;">
           <table class="admin-table">
             <thead>
               <tr>
+                <th style="width:42px;text-align:center;">
+                  <input type="checkbox" id="quiz-select-all" aria-label="Select all displayed quiz questions" title="Select all displayed quiz questions">
+                </th>
                 <th>Question</th>
                 <th>Curriculum & Chapter</th>
                 <th>Difficulty</th>
@@ -519,7 +549,7 @@
               </tr>
             </thead>
             <tbody id="quiz-questions-table-body">
-              <tr><td colspan="6" class="text-center text-muted">Loading quiz question bank...</td></tr>
+              <tr><td colspan="7" class="text-center text-muted">Loading quiz question bank...</td></tr>
             </tbody>
           </table>
         </div>
@@ -727,8 +757,8 @@
               </div>
               <div class="form-group">
                 <label for="ai-setting-global-limit" class="form-label">Global Daily Ceiling (RPD)</label>
-                <input type="number" id="ai-setting-global-limit" class="form-control" min="1" max="10000" value="30" required>
-                <span class="form-hint">Conservative default (30) for 5–10 test students.</span>
+                <input type="number" id="ai-setting-global-limit" class="form-control" min="1" max="100000" value="30" required>
+                <span class="form-hint">Supports 1 to 1,00,000 (1 Lakh) requests/day.</span>
               </div>
               <div class="form-group">
                 <label for="ai-setting-max-words" class="form-label">Max Input Words</label>

@@ -16,6 +16,8 @@ const Admin = (function () {
   let activeContactMsgId = null;
   let bulkParsedValidRows = [];
   let bulkResourceQueue = [];
+  let contentBulkSelector = null;
+  let quizBulkSelector = null;
 
   const ADMIN_RES_CTX_KEY = 'boardsbuddy_admin_last_res_ctx';
 
@@ -213,6 +215,141 @@ const Admin = (function () {
     });
 
     document.getElementById('migrate-textbooks-btn')?.addEventListener('click', migrateLegacyTextbooks);
+
+    contentBulkSelector = createTableBulkSelector({
+      tableBodyId: 'resources-table-body',
+      selectAllIds: ['content-select-all', 'content-select-all-bar'],
+      countBadgeId: 'content-selected-count',
+      clearBtnId: 'content-clear-selection-btn',
+      deleteBtnId: 'content-bulk-delete-btn',
+      checkboxClass: 'content-row-checkbox',
+      itemLabel: 'study resource',
+      onDeleteIds: async (ids) => {
+        try {
+          const deleted = await DbService.deleteResourcesBulk(ids);
+          UI.showToast(`Deleted ${deleted} study resource${deleted === 1 ? '' : 's'}.`, 'info');
+          await loadContent();
+          await loadOverview();
+        } catch (err) {
+          UI.showToast('Error deleting study resources: ' + err.message, 'error');
+        }
+      }
+    });
+
+    quizBulkSelector = createTableBulkSelector({
+      tableBodyId: 'quiz-questions-table-body',
+      selectAllIds: ['quiz-select-all', 'quiz-select-all-bar'],
+      countBadgeId: 'quiz-selected-count',
+      clearBtnId: 'quiz-clear-selection-btn',
+      deleteBtnId: 'quiz-bulk-delete-btn',
+      checkboxClass: 'quiz-row-checkbox',
+      itemLabel: 'quiz question',
+      onDeleteIds: async (ids) => {
+        try {
+          const deleted = await DbService.deleteQuizQuestionsBulk(ids);
+          UI.showToast(`Deleted ${deleted} quiz question${deleted === 1 ? '' : 's'}.`, 'info');
+          await loadQuizQuestions();
+          await loadOverview();
+        } catch (err) {
+          UI.showToast('Error deleting quiz questions: ' + err.message, 'error');
+        }
+      }
+    });
+  }
+
+  /** Creates reusable Select-All, indeterminate, counter, and Bulk-Delete state for admin tables. */
+  function createTableBulkSelector({
+    tableBodyId,
+    selectAllIds,
+    countBadgeId,
+    clearBtnId,
+    deleteBtnId,
+    checkboxClass,
+    itemLabel,
+    onDeleteIds
+  }) {
+    const selectedIds = new Set();
+    const getBody = () => document.getElementById(tableBodyId);
+    const getRowCheckboxes = () => Array.from(getBody()?.querySelectorAll(`input.${checkboxClass}`) || []);
+
+    function sync() {
+      const checkboxes = getRowCheckboxes();
+      const total = checkboxes.length;
+      const visibleSelected = checkboxes.filter(cb => selectedIds.has(cb.dataset.id)).length;
+      const count = selectedIds.size;
+      const allChecked = total > 0 && visibleSelected === total;
+      const isIndeterminate = visibleSelected > 0 && visibleSelected < total;
+
+      selectAllIds.forEach((elId) => {
+        const master = document.getElementById(elId);
+        if (!master) return;
+        master.disabled = total === 0;
+        master.checked = allChecked;
+        master.indeterminate = isIndeterminate;
+      });
+
+      const badge = document.getElementById(countBadgeId);
+      if (badge) {
+        badge.textContent = `${count} selected`;
+        badge.className = count > 0 ? 'badge badge-primary' : 'badge badge-secondary';
+      }
+
+      const clearBtn = document.getElementById(clearBtnId);
+      if (clearBtn) clearBtn.classList.toggle('hidden', count === 0);
+
+      const delBtn = document.getElementById(deleteBtnId);
+      if (delBtn) {
+        delBtn.disabled = count === 0;
+        delBtn.textContent = count > 0 ? `Delete Selected (${count})` : 'Delete Selected';
+      }
+    }
+
+    function reset() {
+      selectedIds.clear();
+      sync();
+    }
+
+    selectAllIds.forEach((elId) => {
+      document.getElementById(elId)?.addEventListener('change', (e) => {
+        const checked = e.target.checked;
+        getRowCheckboxes().forEach((cb) => {
+          cb.checked = checked;
+          if (checked) selectedIds.add(cb.dataset.id);
+          else selectedIds.delete(cb.dataset.id);
+        });
+        sync();
+      });
+    });
+
+    getBody()?.addEventListener('change', (e) => {
+      const cb = e.target.closest(`input.${checkboxClass}`);
+      if (!cb) return;
+      if (cb.checked) selectedIds.add(cb.dataset.id);
+      else selectedIds.delete(cb.dataset.id);
+      sync();
+    });
+
+    document.getElementById(clearBtnId)?.addEventListener('click', reset);
+
+    document.getElementById(deleteBtnId)?.addEventListener('click', async () => {
+      const ids = Array.from(selectedIds);
+      if (ids.length === 0) return;
+      const noun = ids.length === 1 ? itemLabel : `${itemLabel}s`;
+      if (!confirm(`Delete ${ids.length} selected ${noun} permanently? This destructive action cannot be undone.`)) return;
+
+      const delBtn = document.getElementById(deleteBtnId);
+      if (delBtn) {
+        delBtn.disabled = true;
+        delBtn.textContent = 'Deleting...';
+      }
+      try {
+        await onDeleteIds(ids);
+      } finally {
+        sync();
+      }
+    });
+
+    return { reset, sync };
   }
 
   function switchTab(tabKey) {
@@ -583,6 +720,7 @@ const Admin = (function () {
         </tr>
       `;
     }).join('');
+    contentBulkSelector?.sync();
   }
 
   function renderClassesTable() {
@@ -625,6 +763,7 @@ const Admin = (function () {
         </tr>
       `;
     }).join('');
+    contentBulkSelector?.sync();
   }
 
   function filterClassesByBoard(boardId) {
@@ -697,6 +836,7 @@ const Admin = (function () {
         </tr>
       `;
     }).join('');
+    contentBulkSelector?.sync();
   }
 
   /* ==========================================================================
@@ -749,6 +889,7 @@ const Admin = (function () {
         </tr>
       `;
     }).join('');
+    contentBulkSelector?.sync();
   }
 
   /* ==========================================================================
@@ -769,8 +910,11 @@ const Admin = (function () {
       onlyPublished: false
     });
 
+    contentBulkSelector?.reset();
+
     if (resources.length === 0) {
-      tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted">No study materials found for selected filters.</td></tr>`;
+      tableBody.innerHTML = `<tr><td colspan="7" class="text-center text-muted">No study materials found for selected filters.</td></tr>`;
+      contentBulkSelector?.sync();
       return;
     }
 
@@ -789,6 +933,9 @@ const Admin = (function () {
 
       return `
         <tr>
+          <td style="text-align: center;">
+            <input type="checkbox" class="content-row-checkbox" data-id="${UI.escapeHtml(r.id)}" aria-label="Select ${UI.escapeHtml(r.title)}">
+          </td>
           <td style="font-weight: 600;">
             <div>${UI.escapeHtml(r.title)}</div>
             ${r.year ? `<span style="font-size: 0.75rem; color: var(--text-muted);">Year: ${r.year}</span>` : ''}
@@ -823,6 +970,7 @@ const Admin = (function () {
         </tr>
       `;
     }).join('');
+    contentBulkSelector?.sync();
   }
 
   /* ==========================================================================
@@ -844,13 +992,15 @@ const Admin = (function () {
 
     try {
       cachedQuizQuestions = await DbService.getQuizQuestions(filters);
+      quizBulkSelector?.reset();
       if (countBadge) {
         const pubCount = cachedQuizQuestions.filter(q => q.status === 'published').length;
         countBadge.textContent = `${cachedQuizQuestions.length} Question${cachedQuizQuestions.length === 1 ? '' : 's'} (${pubCount} Published)`;
       }
 
       if (!cachedQuizQuestions.length) {
-        tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted" style="padding: 2rem;">No quiz questions match these filters. Add a question or bulk upload CSV/JSON!</td></tr>`;
+        tableBody.innerHTML = `<tr><td colspan="7" class="text-center text-muted" style="padding: 2rem;">No quiz questions match these filters. Add a question or bulk upload CSV/JSON!</td></tr>`;
+        quizBulkSelector?.sync();
         return;
       }
 
@@ -863,6 +1013,9 @@ const Admin = (function () {
 
         return `
           <tr>
+            <td style="text-align: center;">
+              <input type="checkbox" class="quiz-row-checkbox" data-id="${UI.escapeHtml(q.id)}" aria-label="Select question">
+            </td>
             <td style="max-width: 340px;">
               <div class="quiz-math-cell" style="font-weight: 600; font-size: 0.88rem; margin-bottom: 0.25rem;">${UI.escapeHtml(q.question_text)}</div>
               <div style="font-size: 0.76rem; color: var(--text-muted);">
@@ -895,9 +1048,11 @@ const Admin = (function () {
       }).join('');
 
       UI.typesetMath(tableBody);
+      quizBulkSelector?.sync();
     } catch (err) {
       console.error('Failed to load quiz questions:', err);
-      tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted" style="color: var(--danger-500);">Could not load quiz questions: ${UI.escapeHtml(err.message)}. Ensure the quiz database migration has been applied.</td></tr>`;
+      tableBody.innerHTML = `<tr><td colspan="7" class="text-center text-muted" style="color: var(--danger-500);">Could not load quiz questions: ${UI.escapeHtml(err.message)}. Ensure the quiz database migration has been applied.</td></tr>`;
+      quizBulkSelector?.reset();
     }
   }
 
