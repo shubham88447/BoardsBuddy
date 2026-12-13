@@ -812,10 +812,84 @@ const UI = (function () {
     }
   }
 
+  let deferredInstallPrompt = null;
+
+  function initPwaSupport() {
+    if (typeof window === 'undefined') return;
+    if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+      return;
+    }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    }
+
+    const isAdminPage = window.location.pathname.includes('/admin');
+    const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
+    if (isAdminPage || isStandalone) return;
+
+    const getOrCreateInstallBtn = () => {
+      let btn = document.getElementById('pwa-install-btn');
+      if (btn) return btn;
+      const headerActions = document.querySelector('.header-actions');
+      if (!headerActions) return null;
+
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'pwa-install-btn';
+      btn.className = 'btn btn-sm btn-outline hidden';
+      btn.title = 'Install BoardsBuddy App';
+      btn.setAttribute('aria-label', 'Install BoardsBuddy App');
+      btn.innerHTML = `
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        <span class="pwa-install-label">Install App</span>
+      `;
+      btn.addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        const promptEvent = deferredInstallPrompt;
+        deferredInstallPrompt = null;
+        btn.classList.add('hidden');
+        try {
+          await promptEvent.prompt();
+          const choice = await promptEvent.userChoice;
+          if (choice?.outcome === 'accepted') {
+            showToast('Installing BoardsBuddy app...', 'success');
+          }
+        } catch (_) {}
+      });
+
+      const themeBtn = headerActions.querySelector('.theme-toggle-btn');
+      if (themeBtn) {
+        headerActions.insertBefore(btn, themeBtn);
+      } else {
+        headerActions.appendChild(btn);
+      }
+      return btn;
+    };
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const btn = getOrCreateInstallBtn();
+      btn?.classList.remove('hidden');
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      document.getElementById('pwa-install-btn')?.classList.add('hidden');
+      showToast('BoardsBuddy installed! Launch anytime from your home screen.', 'success');
+    });
+  }
+
   // Initialize on DOM load
   document.addEventListener('DOMContentLoaded', () => {
     handleStrayOAuthRedirect();
     initTheme();
+    initPwaSupport();
     updateHeaderContext();
     initGlobalSearch();
     initProtectedNavigation();
