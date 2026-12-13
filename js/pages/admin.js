@@ -1888,23 +1888,23 @@ const Admin = (function () {
 
         return `
           <tr>
-            <td style="max-width: 170px;">
-              <div style="font-weight: 600; word-break: break-word;">${UI.escapeHtml(item.file.name)}</div>
-              <div style="font-size: 0.72rem; color: var(--text-muted);">${(item.file.size / 1024 / 1024).toFixed(2)} MB</div>
+            <td style="min-width: 175px; max-width: 240px;">
+              <div style="font-weight: 600; white-space: normal; overflow-wrap: anywhere; line-height: 1.3;">${UI.escapeHtml(item.file.name)}</div>
+              <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.15rem;">${(item.file.size / 1024 / 1024).toFixed(2)} MB</div>
             </td>
-            <td style="min-width: 210px;">
-              <input type="text" class="form-control bulk-res-title-input" data-idx="${idx}" value="${UI.escapeHtml(item.title)}" ${disabledAttr} style="padding: 0.4rem 0.6rem; font-size: 0.82rem;">
+            <td style="min-width: 220px;">
+              <input type="text" class="form-control bulk-res-title-input" data-idx="${idx}" value="${UI.escapeHtml(item.title)}" ${disabledAttr} style="width: 100%; padding: 0.4rem 0.6rem; font-size: 0.82rem;">
             </td>
-            <td style="min-width: 185px;">
-              <select class="form-select bulk-res-chapter-select" data-idx="${idx}" ${disabledAttr} style="padding: 0.4rem 0.6rem; font-size: 0.82rem;">
+            <td style="min-width: 195px;">
+              <select class="form-select bulk-res-chapter-select" data-idx="${idx}" ${disabledAttr} style="width: 100%; padding: 0.4rem 0.6rem; font-size: 0.82rem;">
                 ${chapterOptions}
               </select>
             </td>
-            <td style="width: 90px;">
-              <input type="number" class="form-control bulk-res-year-input" data-idx="${idx}" value="${item.year || ''}" placeholder="Year" min="2000" max="2030" ${disabledAttr} style="padding: 0.4rem 0.5rem; font-size: 0.82rem;">
+            <td style="width: 96px; min-width: 90px;">
+              <input type="number" class="form-control bulk-res-year-input" data-idx="${idx}" value="${item.year || ''}" placeholder="Year" min="2000" max="2030" ${disabledAttr} style="width: 100%; padding: 0.4rem 0.5rem; font-size: 0.82rem;">
             </td>
-            <td>${statusBadge}</td>
-            <td>
+            <td style="min-width: 88px; white-space: nowrap;">${statusBadge}</td>
+            <td style="width: 44px; text-align: center; white-space: nowrap;">
               <button type="button" class="btn btn-sm btn-ghost bulk-res-remove-btn" data-idx="${idx}" ${item.status === 'uploading' ? 'disabled' : ''} title="Remove">&times;</button>
             </td>
           </tr>

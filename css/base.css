@@ -354,8 +354,8 @@ dialog.modal {
   background: var(--bg-surface);
   color: var(--text-primary);
   padding: 0;
-  max-width: 540px;
-  width: min(540px, calc(100vw - 1.5rem));
+  max-width: min(540px, calc(100vw - 1.5rem));
+  width: calc(100vw - 1.5rem);
   box-shadow: var(--shadow-xl);
   margin: auto;
   position: fixed;
@@ -441,7 +441,11 @@ dialog.modal::backdrop {
   padding: 1.5rem;
   max-height: 75vh;
   overflow-y: auto;
-  word-break: break-word;
+  overflow-wrap: break-word;
+}
+
+.modal-body table {
+  word-break: normal;
 }
 
 .modal-footer {
