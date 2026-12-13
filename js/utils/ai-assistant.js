@@ -96,6 +96,17 @@ const AiAssistant = (function () {
     return clean.split(/\s+/).filter(Boolean).length;
   }
 
+  function sanitizeMathTex(tex) {
+    return String(tex || '')
+      // Escape unescaped % inside math mode so it never comments out the rest of the expression
+      .replace(/(^|[^\\])%/g, '$1\\%')
+      // Replace currency symbols (₹ / ¥ / \₹) inside \text{...} with plain Rs. first
+      .replace(/\\text\{([^{}]*)\}/g, (_, body) => `\\text{${body.replace(/\\?(?:₹|¥)/g, 'Rs. ')}}`)
+      // Replace any remaining currency symbol outside \text{...} with \text{Rs.\,} for MathJax CHTML
+      .replace(/\\?(?:₹|¥)/g, '\\text{Rs.\\,}')
+      .trim();
+  }
+
   /**
    * XSS-safe Markdown, Table, List, and LaTeX formatter that preserves MathJax delimiters ($...$, $$...$$).
    */
@@ -116,39 +127,28 @@ const AiAssistant = (function () {
     });
 
     // 2. Extract LaTeX blocks ($$...$$, \[...\], $...$, \(...\)) preserving delimiters for MathJax
-    const protectMath = (regex, wrapper = null) => {
-      text = text.replace(regex, (match, inner) => {
+    const protectMath = (regex, wrapper = 'inline', hasLeadingPrefix = false) => {
+      text = text.replace(regex, (match, g1, g2) => {
+        const prefix = hasLeadingPrefix ? (g1 || '') : '';
+        const rawInner = hasLeadingPrefix ? g2 : g1;
+        const cleanTex = sanitizeMathTex(rawInner !== undefined ? rawInner : match);
         const idx = mathTokens.length;
-        const safeInner = escapeHtml(inner !== undefined ? inner : match);
+        const safeInner = escapeHtml(cleanTex);
+        const attrRaw = escapeHtml(rawInner !== undefined ? rawInner : match);
         if (wrapper === 'block') {
-          mathTokens.push(`<div class="bb-ai-math-block">$$${safeInner}$$</div>`);
-        } else if (wrapper === 'inline') {
-          mathTokens.push(`<span class="bb-ai-math-inline">$${safeInner}$</span>`);
+          mathTokens.push(`<div class="bb-ai-math-block" data-raw-tex="${attrRaw}">$$${safeInner}$$</div>`);
         } else {
-          mathTokens.push(escapeHtml(match));
+          mathTokens.push(`${escapeHtml(prefix)}<span class="bb-ai-math-inline" data-raw-tex="${attrRaw}">$${safeInner}$</span>`);
         }
         return `@@BB_MATH_${idx}@@`;
       });
     };
 
-    protectMath(/\$\$([\s\S]*?)\$\$/g, 'block');
-    protectMath(/\\\[([\s\S]*?)\\\]/g, 'block');
-    protectMath(/\\\(([\s\S]*?)\\\)/g, 'inline');
-    // Match single-line inline $...$ (ignoring escaped \$ and prices like $50 alone)
-    protectMath(/(^|[^\\])\$([^\n$]{1,280}?)\$/g, null);
-
-    // Fix any math token created by single-$ regex that includes leading char before $
-    for (let i = 0; i < mathTokens.length; i++) {
-      const tok = mathTokens[i];
-      if (!tok.startsWith('<div') && !tok.startsWith('<span')) {
-        const dollarPos = tok.indexOf('$');
-        if (dollarPos >= 0) {
-          const prefix = tok.slice(0, dollarPos);
-          const mathExpr = tok.slice(dollarPos);
-          mathTokens[i] = `${prefix}<span class="bb-ai-math-inline">${mathExpr}</span>`;
-        }
-      }
-    }
+    protectMath(/\$\$([\s\S]*?)\$\$/g, 'block', false);
+    protectMath(/\\\[([\s\S]*?)\\\]/g, 'block', false);
+    protectMath(/\\\(([\s\S]*?)\\\)/g, 'inline', false);
+    // Match single-line inline $...$ cleanly (supporting escaped \$, \%, etc.)
+    protectMath(/(^|[^\\])\$((?:\\.|[^\n$\\]){1,280}?)\$/g, 'inline', true);
 
     // 3. Extract inline code `...` (recovering accidental $ wrapped inside code only if literal backticked LaTeX wasn't used)
     text = text.replace(/`([^`\n]+)`/g, (_, code) => {
@@ -485,7 +485,31 @@ const AiAssistant = (function () {
     els.messages.scrollTop = els.messages.scrollHeight;
 
     if (!skipMath && role === 'assistant' && !isError && window.MathJax && typeof window.MathJax.typesetPromise === 'function') {
-      window.MathJax.typesetPromise([bubble]).catch(() => {});
+      window.MathJax.typesetPromise([bubble]).then(() => {
+        bubble.querySelectorAll('mjx-merror').forEach((errEl) => {
+          const host = errEl.closest('.bb-ai-math-block, .bb-ai-math-inline') || errEl.closest('mjx-container');
+          const rawTex = host?.getAttribute?.('data-raw-tex') || errEl.getAttribute('data-mjx-error') || '';
+          const cleaned = rawTex
+            .replace(/\\text\{([^{}]*)\}/g, '$1')
+            .replace(/\\times/g, '×')
+            .replace(/\\div/g, '÷')
+            .replace(/\\%/g, '%')
+            .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1 / $2)')
+            .replace(/\\[a-zA-Z]+/g, ' ')
+            .replace(/[{}]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const fallbackEl = document.createElement(host?.classList?.contains('bb-ai-math-block') ? 'div' : 'span');
+          if (host?.classList?.contains('bb-ai-math-block')) {
+            fallbackEl.style.fontWeight = '600';
+            fallbackEl.style.margin = '0.35rem 0';
+          }
+          fallbackEl.textContent = cleaned || 'Formula';
+          if (host && host.parentNode) {
+            host.parentNode.replaceChild(fallbackEl, host);
+          }
+        });
+      }).catch(() => {});
     }
 
     return msgWrap;
@@ -665,6 +689,20 @@ const AiAssistant = (function () {
     renderWelcomeIfEmpty();
   }
 
+  function cleanOcrText(raw) {
+    return String(raw || '')
+      .replace(/\r\n/g, '\n')
+      // Rejoin soft-hyphenated English words wrapped across lines
+      .replace(/([a-zA-Z]{2,})-\n([a-zA-Z]{2,})/g, '$1$2')
+      // Normalize OCR rupee symbol misreads before digits (e.g. ¥ 2,50,590 -> ₹ 2,50,590)
+      .replace(/¥\s*(?=[\d,])/g, '₹ ')
+      .replace(/[‘’]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
   async function getOcrWorker(onProgress) {
     if (!window.Tesseract || typeof window.Tesseract.createWorker !== 'function') {
       throw new Error('Offline OCR engine is still loading. Please try again in a few seconds.');
@@ -680,6 +718,17 @@ const AiAssistant = (function () {
             onProgress(m.status, pct);
           }
         }
+      }).then(async (worker) => {
+        if (typeof worker.setParameters === 'function') {
+          try {
+            await worker.setParameters({
+              tessedit_pageseg_mode: window.Tesseract.PSM?.AUTO || '3',
+              preserve_interword_spaces: '1',
+              user_defined_dpi: '300'
+            });
+          } catch (_) {}
+        }
+        return worker;
       }).catch(err => {
         ocrWorkerPromise = null;
         throw err;
@@ -688,10 +737,29 @@ const AiAssistant = (function () {
     return ocrWorkerPromise;
   }
 
-  async function handleScannedRegion({ ocrImageSource, previewDataUrl } = {}) {
-    if (!previewDataUrl && !ocrImageSource) return;
+  async function handleScannedRegion({ ocrImageSource, previewDataUrl, exactPdfText } = {}) {
+    if (!previewDataUrl && !ocrImageSource && !exactPdfText) return;
 
     openPanel({ captureSelection: false });
+
+    const preExtracted = cleanOcrText(exactPdfText || '');
+    if (preExtracted && preExtracted.length >= 10) {
+      isScanningOcr = false;
+      if (els.ocrProgress) {
+        els.ocrProgress.classList.add('hidden');
+      }
+      setSelectedContext(preExtracted, {
+        imageDataUrl: previewDataUrl || '',
+        title: 'Scanned Question Text (Exact PDF — Editable)'
+      });
+      if (els.input && !els.input.value.trim()) {
+        els.input.value = 'Solve this scanned question step by step.';
+      }
+      updateWordCount();
+      window.UI?.showToast?.('Exact question extracted from PDF! Review if needed and click "Find Answer".', 'success', 2800);
+      return;
+    }
+
     isScanningOcr = true;
     setSelectedContext('', {
       imageDataUrl: previewDataUrl || '',
@@ -713,11 +781,7 @@ const AiAssistant = (function () {
       });
 
       const result = await worker.recognize(ocrImageSource || previewDataUrl);
-      const extractedText = String(result?.data?.text || '')
-        .replace(/\r\n/g, '\n')
-        .replace(/[ \t]+\n/g, '\n')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
+      const extractedText = cleanOcrText(result?.data?.text || '');
 
       if (els.ocrProgress) {
         els.ocrProgress.classList.add('hidden');

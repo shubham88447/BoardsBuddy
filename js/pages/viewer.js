@@ -497,48 +497,230 @@ document.addEventListener('DOMContentLoaded', async () => {
     setScanMode(false);
   });
 
-  function capturePdfCrop(cssX, cssY, cssW, cssH) {
+  function isCleanPdfExtractedText(text) {
+    const str = String(text || '').trim();
+    const compact = str.replace(/\s+/g, '');
+    if (compact.length < 10) return false;
+    // Reject replacement/Private-Use glyph artifacts from broken PDF font CMaps
+    if (/[\uFFFD\uE000-\uF8FF]/.test(str)) return false;
+    const alnumCount = (compact.match(/[a-zA-Z0-9\u0900-\u097F]/g) || []).length;
+    if (alnumCount < 5) return false;
+    const validChars = (compact.match(/[a-zA-Z0-9.,;:?!'"()[\]{}%+\-*/=<>₹$€£¥°±×÷√π^_|&\u0900-\u097F]/g) || []).length;
+    return (validChars / compact.length) >= 0.85;
+  }
+
+  function extractTextLayerInRect(overlayRect, cssX, cssY, cssW, cssH) {
+    if (!pdfTextLayer || !overlayRect) return '';
+    const boxLeft = overlayRect.left + cssX;
+    const boxTop = overlayRect.top + cssY;
+    const boxRight = boxLeft + cssW;
+    const boxBottom = boxTop + cssH;
+
+    const range = document.createRange();
+    const walker = document.createTreeWalker(pdfTextLayer, NodeFilter.SHOW_TEXT, null);
+    const items = [];
+    let node;
+
+    while ((node = walker.nextNode())) {
+      const value = node.nodeValue;
+      if (!value || !value.trim()) continue;
+      range.selectNodeContents(node);
+      const r = range.getBoundingClientRect();
+      if (!r || r.width <= 0 || r.height <= 0) continue;
+
+      const interW = Math.max(0, Math.min(r.right, boxRight) - Math.max(r.left, boxLeft));
+      const interH = Math.max(0, Math.min(r.bottom, boxBottom) - Math.max(r.top, boxTop));
+      if (interW <= 0 || interH <= 0) continue;
+
+      const coverH = interH / r.height;
+      const coverW = interW / r.width;
+      if (coverH < 0.4 || (coverW < 0.3 && interW < 6)) continue;
+
+      items.push({
+        text: value.replace(/\s+/g, ' '),
+        left: r.left,
+        right: r.right,
+        midY: (r.top + r.bottom) / 2,
+        height: r.height
+      });
+    }
+
+    if (items.length === 0) return '';
+
+    // Cluster into reading lines top-to-bottom, then left-to-right within each line
+    items.sort((a, b) => a.midY - b.midY || a.left - b.left);
+    const lines = [];
+    for (const item of items) {
+      const lastLine = lines[lines.length - 1];
+      if (lastLine && Math.abs(item.midY - lastLine.midY) <= Math.max(4, Math.min(item.height, lastLine.avgH) * 0.55)) {
+        lastLine.items.push(item);
+        const n = lastLine.items.length;
+        lastLine.midY = ((lastLine.midY * (n - 1)) + item.midY) / n;
+        lastLine.avgH = ((lastLine.avgH * (n - 1)) + item.height) / n;
+      } else {
+        lines.push({ midY: item.midY, avgH: item.height, items: [item] });
+      }
+    }
+
+    const formattedLines = lines.map((line) => {
+      line.items.sort((a, b) => a.left - b.left);
+      let lineOut = '';
+      let prev = null;
+      for (const item of line.items) {
+        const piece = item.text.trim();
+        if (!piece) continue;
+        if (prev) {
+          const gap = item.left - prev.right;
+          if (gap > Math.max(1.2, prev.height * 0.12)) {
+            lineOut += gap > prev.height * 1.4 ? '  ' : ' ';
+          }
+        }
+        lineOut += piece;
+        prev = item;
+      }
+      return lineOut.trim();
+    }).filter(Boolean);
+
+    return formattedLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function enhanceCanvasForOcr(sourceCanvas) {
+    const w = sourceCanvas.width;
+    const h = sourceCanvas.height;
+    const pad = 18;
+    const upscale = w < 640 ? Math.min(2.0, 760 / Math.max(1, w)) : 1;
+    const targetW = Math.round(w * upscale);
+    const targetH = Math.round(h * upscale);
+
+    const out = document.createElement('canvas');
+    out.width = targetW + pad * 2;
+    out.height = targetH + pad * 2;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(sourceCanvas, 0, 0, w, h, pad, pad, targetW, targetH);
+
+    // Soft adaptive grayscale contrast stretch to whiten colored textbook boxes while keeping thin glyphs sharp
+    try {
+      const img = ctx.getImageData(0, 0, out.width, out.height);
+      const data = img.data;
+      const samples = [];
+      for (let i = 0; i < data.length; i += 32) {
+        samples.push(Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]));
+      }
+      samples.sort((a, b) => a - b);
+      const bgLum = samples.length ? samples[Math.floor(samples.length * 0.85)] : 245;
+      const whitePoint = Math.max(165, Math.min(252, bgLum - 12));
+      const blackPoint = Math.max(25, Math.round(whitePoint * 0.35));
+      const span = Math.max(40, whitePoint - blackPoint);
+
+      for (let i = 0; i < data.length; i += 4) {
+        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        const norm = Math.max(0, Math.min(1, (lum - blackPoint) / span));
+        // Gentle S-curve boost keeps punctuation/rupee/fraction strokes intact without eroding thin pixels
+        const boosted = norm < 0.5 ? 2 * norm * norm : 1 - Math.pow(-2 * norm + 2, 2) / 2;
+        const val = Math.round(boosted * 255);
+        data[i] = val;
+        data[i + 1] = val;
+        data[i + 2] = val;
+      }
+      ctx.putImageData(img, 0, 0);
+    } catch (_) {}
+
+    return out;
+  }
+
+  async function capturePdfCrop(cssX, cssY, cssW, cssH) {
     if (!pdfCanvas || !pdfScanOverlay) return null;
     const overlayRect = pdfScanOverlay.getBoundingClientRect();
     if (!overlayRect.width || !overlayRect.height) return null;
 
-    const scaleX = pdfCanvas.width / overlayRect.width;
-    const scaleY = pdfCanvas.height / overlayRect.height;
+    // 1. Try instant exact vector extraction from PDF.js text layer first
+    const rawLayerText = extractTextLayerInRect(overlayRect, cssX, cssY, cssW, cssH);
+    const exactPdfText = isCleanPdfExtractedText(rawLayerText) ? rawLayerText : '';
 
-    const sx = Math.max(0, Math.floor(cssX * scaleX));
-    const sy = Math.max(0, Math.floor(cssY * scaleY));
-    const sw = Math.min(pdfCanvas.width - sx, Math.max(10, Math.ceil(cssW * scaleX)));
-    const sh = Math.min(pdfCanvas.height - sy, Math.max(10, Math.ceil(cssH * scaleY)));
+    // 2. Render cropped region directly at crisp high DPI when PDF page is available
+    let cropSourceCanvas = null;
+    if (pdfDocument && typeof pdfDocument.getPage === 'function') {
+      try {
+        const page = await pdfDocument.getPage(pdfPageNumber);
+        let hiResScale = Math.min(4.0, Math.max(3.0, pdfScale * 2.4));
+        const maxCropWidthPx = 2200;
+        const estWidth = (cssW * hiResScale) / Math.max(0.1, pdfScale);
+        if (estWidth > maxCropWidthPx) {
+          hiResScale = Math.max(pdfScale, hiResScale * (maxCropWidthPx / estWidth));
+        }
 
-    // 1. Padded upscaled canvas for sharp local Tesseract OCR accuracy
-    const upscale = sw < 550 ? Math.min(2.2, 700 / sw) : 1;
-    const pad = 16;
-    const ocrCanvas = document.createElement('canvas');
-    ocrCanvas.width = Math.round(sw * upscale) + pad * 2;
-    ocrCanvas.height = Math.round(sh * upscale) + pad * 2;
-    const ocrCtx = ocrCanvas.getContext('2d');
-    ocrCtx.fillStyle = '#ffffff';
-    ocrCtx.fillRect(0, 0, ocrCanvas.width, ocrCanvas.height);
-    ocrCtx.drawImage(pdfCanvas, sx, sy, sw, sh, pad, pad, Math.round(sw * upscale), Math.round(sh * upscale));
-    const ocrImageSource = ocrCanvas.toDataURL('image/png');
+        const factor = hiResScale / Math.max(0.1, pdfScale);
+        const cw = Math.max(20, Math.ceil(cssW * factor));
+        const ch = Math.max(20, Math.ceil(cssH * factor));
+        const offsetX = -Math.floor(cssX * factor);
+        const offsetY = -Math.floor(cssY * factor);
 
-    // 2. Compact preview / optional diagram attachment (capped <= 180 KB)
-    const maxPreviewW = 800;
-    const prevScale = sw > maxPreviewW ? (maxPreviewW / sw) : 1;
+        const hiCanvas = document.createElement('canvas');
+        hiCanvas.width = cw;
+        hiCanvas.height = ch;
+        const hiCtx = hiCanvas.getContext('2d');
+        hiCtx.fillStyle = '#ffffff';
+        hiCtx.fillRect(0, 0, cw, ch);
+
+        const hiViewport = page.getViewport({ scale: hiResScale });
+        await page.render({
+          canvasContext: hiCtx,
+          viewport: hiViewport,
+          transform: [1, 0, 0, 1, offsetX, offsetY]
+        }).promise;
+        cropSourceCanvas = hiCanvas;
+      } catch (renderCropErr) {
+        console.warn('High-DPI crop fallback to display canvas:', renderCropErr);
+        cropSourceCanvas = null;
+      }
+    }
+
+    if (!cropSourceCanvas) {
+      const scaleX = pdfCanvas.width / overlayRect.width;
+      const scaleY = pdfCanvas.height / overlayRect.height;
+      const sx = Math.max(0, Math.floor(cssX * scaleX));
+      const sy = Math.max(0, Math.floor(cssY * scaleY));
+      const sw = Math.min(pdfCanvas.width - sx, Math.max(10, Math.ceil(cssW * scaleX)));
+      const sh = Math.min(pdfCanvas.height - sy, Math.max(10, Math.ceil(cssH * scaleY)));
+
+      const fallbackCanvas = document.createElement('canvas');
+      fallbackCanvas.width = sw;
+      fallbackCanvas.height = sh;
+      const fbCtx = fallbackCanvas.getContext('2d');
+      fbCtx.fillStyle = '#ffffff';
+      fbCtx.fillRect(0, 0, sw, sh);
+      fbCtx.drawImage(pdfCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+      cropSourceCanvas = fallbackCanvas;
+    }
+
+    // 3. Only generate contrast-enhanced OCR canvas if vector PDF text wasn't available
+    let ocrImageSource = '';
+    if (!exactPdfText) {
+      const ocrCanvas = enhanceCanvasForOcr(cropSourceCanvas);
+      ocrImageSource = ocrCanvas.toDataURL('image/png');
+    }
+
+    // 4. Compact preview / optional diagram attachment (capped <= 220 KB)
+    const maxPreviewW = 900;
+    const prevScale = cropSourceCanvas.width > maxPreviewW ? (maxPreviewW / cropSourceCanvas.width) : 1;
     const prevCanvas = document.createElement('canvas');
-    prevCanvas.width = Math.max(1, Math.round(sw * prevScale));
-    prevCanvas.height = Math.max(1, Math.round(sh * prevScale));
+    prevCanvas.width = Math.max(1, Math.round(cropSourceCanvas.width * prevScale));
+    prevCanvas.height = Math.max(1, Math.round(cropSourceCanvas.height * prevScale));
     const prevCtx = prevCanvas.getContext('2d');
     prevCtx.fillStyle = '#ffffff';
     prevCtx.fillRect(0, 0, prevCanvas.width, prevCanvas.height);
-    prevCtx.drawImage(pdfCanvas, sx, sy, sw, sh, 0, 0, prevCanvas.width, prevCanvas.height);
+    prevCtx.drawImage(cropSourceCanvas, 0, 0, cropSourceCanvas.width, cropSourceCanvas.height, 0, 0, prevCanvas.width, prevCanvas.height);
 
-    let previewDataUrl = prevCanvas.toDataURL('image/jpeg', 0.82);
+    let previewDataUrl = prevCanvas.toDataURL('image/jpeg', 0.85);
     if (previewDataUrl.length > 220000) {
       previewDataUrl = prevCanvas.toDataURL('image/jpeg', 0.65);
     }
 
-    return { ocrImageSource, previewDataUrl };
+    return { ocrImageSource, previewDataUrl, exactPdfText };
   }
 
   if (pdfScanOverlay && pdfScanRect) {
@@ -605,7 +787,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
 
-      const cropped = capturePdfCrop(left, top, width, height);
+      const cropped = await capturePdfCrop(left, top, width, height);
       setScanMode(false);
       if (cropped && window.AiAssistant && typeof window.AiAssistant.handleScannedRegion === 'function') {
         await window.AiAssistant.handleScannedRegion(cropped);
