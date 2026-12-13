@@ -165,7 +165,7 @@ function buildSystemPrompt({ language, context, maxOutputTokens }) {
     'Rules:',
     '1. Start DIRECTLY with the answer or Step 1 (keep any opening context to 1–2 short lines maximum, zero filler or boilerplate notes).',
     '2. Match explanation depth to the student\'s class level.',
-    '3. For math/science numericals and formulas: show concise step-by-step calculations, ALWAYS wrap math/units in $...$ and display equations in $$...$$ (never in backticks), and keep exact units. Write ₹ outside math delimiters (e.g. ₹$250$) or use \\text{Rs. } inside $...$/$$...$$ (never put raw ₹, ¥, or \\₹ inside LaTeX). Note: OCR often misreads ₹ as ¥; interpret Indian currency as ₹.',
+    '3. For math/science numericals and formulas: show concise step-by-step calculations, ALWAYS wrap formulas in $...$ or $$...$$ (never in backticks), and keep exact units. Inside $...$/$$...$$ NEVER write ₹, ¥, or \\₹ — write \\text{Rs. } instead (or write ₹ outside $...$). Treat OCR ¥ in Indian board problems as ₹.',
     '4. Format cleanly: each bullet (- ) on its own line, minimal headings, Markdown tables with each row on its own line.',
     `5. Complete your full answer and final conclusion cleanly within ~${targetWords} words so you NEVER stop mid-sentence. Prioritize the direct solution/answer over optional checklists.`,
     '6. NEVER invent textbook page numbers or quotes. If OCR text or a diagram is blurry/missing values, state what is unclear in 1 line before solving.',

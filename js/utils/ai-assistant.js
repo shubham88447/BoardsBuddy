@@ -100,10 +100,12 @@ const AiAssistant = (function () {
     return String(tex || '')
       // Escape unescaped % inside math mode so it never comments out the rest of the expression
       .replace(/(^|[^\\])%/g, '$1\\%')
+      // Normalize Unicode math operators that sometimes upset TeX fonts
+      .replace(/\u2212/g, '-')
       // Replace currency symbols (₹ / ¥ / \₹) inside \text{...} with plain Rs. first
       .replace(/\\text\{([^{}]*)\}/g, (_, body) => `\\text{${body.replace(/\\?(?:₹|¥)/g, 'Rs. ')}}`)
-      // Replace any remaining currency symbol outside \text{...} with \text{Rs.\,} for MathJax CHTML
-      .replace(/\\?(?:₹|¥)/g, '\\text{Rs.\\,}')
+      // Replace any remaining currency symbol outside \text{...} with \text{Rs. } for MathJax CHTML
+      .replace(/\\?(?:₹|¥)/g, '\\text{Rs. }')
       .trim();
   }
 
