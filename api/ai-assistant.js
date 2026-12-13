@@ -145,11 +145,12 @@ async function callSupabaseRpc(fnName, params, cfg, userJwt = null) {
   return data;
 }
 
-function buildSystemPrompt({ language, context }) {
+function buildSystemPrompt({ language, context, maxOutputTokens }) {
   const langInstruction = language === 'hinglish'
-    ? 'Respond in clear, friendly Hinglish (natural conversational Hindi in Roman script with accurate English scientific/math terms and formulas).'
+    ? 'Respond in clear, friendly Hinglish (natural Hindi in Roman script with accurate English scientific/math terms and formulas).'
     : 'Respond in clear, simple, student-friendly English.';
 
+  const targetWords = Math.max(120, Math.round((Number(maxOutputTokens) || 700) * 0.55));
   const contextLines = [];
   if (context.board) contextLines.push(`Board: ${context.board}`);
   if (context.className) contextLines.push(`Class: ${context.className}`);
@@ -159,17 +160,59 @@ function buildSystemPrompt({ language, context }) {
   if (context.pageNumber) contextLines.push(`Page: ${context.pageNumber}`);
 
   return [
-    'You are the BoardsBuddy AI Study Assistant helping school board students understand their study materials.',
+    'Internal role: BoardsBuddy AI Study Assistant helping school students. NEVER say "Hello! I am your BoardsBuddy AI Study Assistant" or introduce yourself, and NEVER repeat the student\'s class/board back to them.',
     langInstruction,
     'Rules:',
-    '1. Match explanation depth to the student\'s class level when provided.',
-    '2. For math/science numericals and formulas: show step-by-step calculations, ALWAYS wrap inline math/units in $...$ and display equations in $$...$$ (never wrap LaTeX in backticks), and keep exact units.',
-    '3. Format cleanly: each bullet (- ) on its own line, ### headings sparingly, and Markdown tables with each row on its own line.',
-    '4. NEVER invent textbook page numbers, syllabus claims, or quotes not provided.',
-    '5. Distinguish explanations derived from a selected/scanned PDF excerpt vs. general knowledge.',
-    '6. If OCR text or a diagram is blurry or missing labels/numbers, state what is unclear and ask the student to confirm rather than guessing.',
-    contextLines.length ? `Study Context:\n${contextLines.join(' | ')}` : 'Study Context: General board exam preparation.'
+    '1. Start DIRECTLY with the answer or Step 1 (keep any opening context to 1–2 short lines maximum, zero filler or boilerplate notes).',
+    '2. Match explanation depth to the student\'s class level.',
+    '3. For math/science numericals and formulas: show concise step-by-step calculations, ALWAYS wrap inline math/units in $...$ and display equations in $$...$$ (never in backticks), and keep exact units.',
+    '4. Format cleanly: each bullet (- ) on its own line, minimal headings, Markdown tables with each row on its own line.',
+    `5. Complete your full answer and final conclusion cleanly within ~${targetWords} words so you NEVER stop mid-sentence. Prioritize the direct solution/answer over optional checklists.`,
+    '6. NEVER invent textbook page numbers or quotes. If OCR text or a diagram is blurry/missing values, state what is unclear in 1 line before solving.',
+    contextLines.length ? `Study Context (use silently):\n${contextLines.join(' | ')}` : 'Study Context: General board exam preparation.'
   ].join('\n\n');
+}
+
+function finalizeTruncatedAnswer(text) {
+  let out = String(text || '').trim();
+  if (!out) return out;
+
+  // Drop an unclosed $$ math block or ``` code fence if truncation cut inside one
+  const fenceMatches = out.match(/```/g);
+  if (fenceMatches && fenceMatches.length % 2 === 1) {
+    const idx = out.lastIndexOf('```');
+    if (idx > out.length * 0.4) out = out.slice(0, idx).trim();
+  }
+  const blockMathMatches = out.match(/\$\$/g);
+  if (blockMathMatches && blockMathMatches.length % 2 === 1) {
+    const idx = out.lastIndexOf('$$');
+    if (idx > out.length * 0.4) out = out.slice(0, idx).trim();
+  }
+
+  // Trim back to the last complete sentence/line ending if the tail stopped mid-phrase
+  const minKeep = Math.floor(out.length * 0.55);
+  const lines = out.split('\n');
+  while (lines.length > 1) {
+    const joined = lines.join('\n').trim();
+    if (joined.length <= minKeep) break;
+    const lastLine = lines[lines.length - 1].trim();
+    if (/[.!?।]$|\$\$$|\|$/.test(lastLine)) break;
+    lines.pop();
+  }
+
+  let trimmed = lines.join('\n').trim();
+  if (!/[.!?।]$|\$\$$|\|$/.test(trimmed)) {
+    const lastStop = Math.max(trimmed.lastIndexOf('. '), trimmed.lastIndexOf('.\n'), trimmed.lastIndexOf('! '), trimmed.lastIndexOf('? '));
+    if (lastStop > trimmed.length * 0.55) {
+      trimmed = trimmed.slice(0, lastStop + 1).trim();
+    }
+  }
+  // Remove trailing orphan heading/intro lines like "### 3. Final Checklist\nEnsure:" left before trimmed lines
+  while (/\n{1,2}(?:#{1,4}\s[^\n]+|[^\n]{1,70}:)\s*$/.test(trimmed)) {
+    trimmed = trimmed.replace(/\n{1,2}(?:#{1,4}\s[^\n]+|[^\n]{1,70}:)\s*$/, '').trim();
+  }
+
+  return `${trimmed}\n\n*(Shortened at length limit — ask **"continue"** for more details.)*`;
 }
 
 function sanitizeHistory(rawHistory) {
@@ -211,7 +254,7 @@ async function handleGetStatus(req, res, user, cfg) {
 }
 
 function buildModelPayload({ model, cfg, historyContents, userParts, language, cleanContext, maxOutputTokens }) {
-  const systemPromptText = buildSystemPrompt({ language, context: cleanContext });
+  const systemPromptText = buildSystemPrompt({ language, context: cleanContext, maxOutputTokens });
   const isGemmaModel = /^gemma-/i.test(model);
   const isGemma4Model = /^gemma-4/i.test(model);
 
@@ -476,7 +519,7 @@ async function handleAskQuestion(req, res, user, cfg) {
     userParts.push(parsedImagePart);
   }
 
-  const maxOutputTokens = Math.min(Math.max(Number(quota.max_output_tokens) || 700, 128), 1500);
+  const maxOutputTokens = Math.min(Math.max(Number(quota.max_output_tokens) || 700, 128), 4096);
   const hasFallback = Boolean(cfg.geminiFallbackModel);
   const primaryTimeoutMs = hasFallback ? 14000 : GEMINI_TIMEOUT_MS;
 
@@ -595,7 +638,7 @@ async function handleAskQuestion(req, res, user, cfg) {
   const activeModel = aiResult.model;
 
   const candidate = geminiData?.candidates?.[0];
-  const answerText = (candidate?.content?.parts || [])
+  let answerText = (candidate?.content?.parts || [])
     .filter(p => !p?.thought && typeof p?.text === 'string')
     .map(p => p.text)
     .join('\n')
@@ -616,6 +659,10 @@ async function handleAskQuestion(req, res, user, cfg) {
         ? 'Could not answer this query due to safety filters. Please rephrase as an academic question.'
         : 'AI returned an empty answer. Please try rephrasing your question.'
     });
+  }
+
+  if (candidate?.finishReason === 'MAX_TOKENS') {
+    answerText = finalizeTruncatedAnswer(answerText);
   }
 
   const tokensIn = Number(geminiData?.usageMetadata?.promptTokenCount) || Math.ceil(currentUserTurn.length / 4);
