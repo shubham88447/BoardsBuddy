@@ -938,12 +938,13 @@
   height: calc(100vh - 235px);
   min-height: 560px;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 1.5rem 1rem;
   text-align: center;
   background: #181a1f;
   display: flex;
   align-items: flex-start;
-  justify-content: center;
+  justify-content: safe center;
   position: relative;
   user-select: none;
 }
@@ -1090,34 +1091,54 @@ body.pdf-full-view-active {
     padding: 1.5rem;
   }
   .viewer-content-header {
-    padding: 0.85rem 1rem;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.45rem;
   }
   .viewer-content-header > div:last-child {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
-    width: 100%;
+    gap: 0.4rem;
+    margin-left: auto;
   }
   .viewer-content-header > div:last-child .btn {
-    flex: 1 1 auto;
-    font-size: 0.8rem;
-    padding: 0.4rem 0.6rem;
+    flex: 0 1 auto;
+    font-size: 0.75rem;
+    padding: 0.32rem 0.55rem;
+    min-height: 30px;
   }
   .viewer-body-container {
-    padding: 0.75rem 0.75rem 2rem;
+    padding: 0.5rem 0.5rem 1.75rem;
+  }
+  .viewer-body-container.has-pdf {
+    padding: 0.35rem 0.15rem 1.5rem;
+  }
+  .viewer-body-container.has-pdf .viewer-title-header {
+    margin-bottom: 0.5rem;
+    padding: 0 0.5rem;
+  }
+  .viewer-body-container.has-pdf .viewer-title-header h1 {
+    font-size: 1.12rem;
+    margin-top: 0.25rem;
   }
 
   .pdf-toolbar {
-    gap: 0.4rem;
-    padding: 0.5rem 0.4rem;
+    gap: 0.3rem;
+    padding: 0.42rem 0.35rem;
   }
 
   .pdf-toolbar .btn {
-    padding: 0.4rem 0.55rem;
-    font-size: 0.8rem;
+    min-height: 30px;
+    padding: 0.28rem 0.5rem;
+    font-size: 0.75rem;
+  }
+
+  .pdf-page-info,
+  #pdf-zoom-level {
+    font-size: 0.76rem;
   }
 
   .pdf-keyboard-hint {
@@ -1125,25 +1146,30 @@ body.pdf-full-view-active {
   }
 
   .pdf-canvas-container {
-    height: 70vh;
-    min-height: 400px;
-    padding: 0.5rem 0.25rem;
+    height: calc(100dvh - 185px);
+    min-height: 460px;
+    padding: 0.3rem 2px;
     position: relative;
   }
 
   .pdf-float-nav {
     position: absolute;
-    width: 36px;
-    height: 36px;
+    width: 28px;
+    height: 42px;
+    border-radius: 6px;
     z-index: 15;
-    opacity: 0.65;
+    opacity: 0.38;
+  }
+  .pdf-float-nav svg {
+    width: 16px;
+    height: 16px;
   }
   .pdf-float-prev {
-    left: 8px;
+    left: 2px;
     margin: 0;
   }
   .pdf-float-next {
-    right: 8px;
+    right: 2px;
     margin: 0;
   }
 }
@@ -1231,7 +1257,28 @@ body.pdf-full-view-active {
   .textbook-card,
   .chapter-card,
   .pyq-paper-card {
-    padding: 1.15rem;
+    padding: 0.95rem;
+  }
+  .question-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.6rem;
+    padding: 0.85rem 0.9rem;
+  }
+  .question-header > div:last-child {
+    justify-content: flex-start !important;
+  }
+  .question-meta {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+  .viewer-body-container.has-pdf {
+    padding: 0.25rem 0 1.25rem;
+  }
+  .viewer-body-container.has-pdf .custom-pdf-viewer {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
   }
   .textbook-cover-wrapper {
     height: 190px;
@@ -2331,7 +2378,8 @@ body.pdf-full-view-active {
   position: relative;
   display: inline-block;
   margin: 0 auto;
-  max-width: 100%;
+  max-width: none;
+  flex-shrink: 0;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
   border-radius: 4px;
   background: #ffffff;
@@ -2340,6 +2388,7 @@ body.pdf-full-view-active {
 }
 
 .pdf-page-wrapper #pdf-canvas {
+  max-width: none;
   box-shadow: none;
   margin: 0;
 }
@@ -3012,9 +3061,10 @@ body.bb-ai-resizing {
   }
 
   .bb-ai-fab {
-    right: 1rem;
-    bottom: 1rem;
-    padding: 0.65rem 0.95rem;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    padding: 0.5rem 0.85rem;
+    font-size: 0.82rem;
   }
 }
 

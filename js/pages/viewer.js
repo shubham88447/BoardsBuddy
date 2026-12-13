@@ -476,9 +476,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       setTimeout(async () => {
         try {
           const page = await pdfDocument.getPage(pdfPageNumber);
-          const baseViewport = page.getViewport({ scale: 1 });
-          const availableWidth = Math.max(260, pdfContainer.clientWidth - 48);
-          pdfScale = Math.max(0.5, Math.min(availableWidth / baseViewport.width, 3));
+          pdfScale = getFitWidthScale(page, window.innerWidth <= 768 ? 4 : 48);
           await renderPdfPage();
         } catch (_) {}
       }, 60);
@@ -819,19 +817,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     await renderPdfPage();
   });
 
+  function getFitWidthScale(page, desktopReservePx = 32) {
+    const baseViewport = page.getViewport({ scale: 1 });
+    const reserve = window.innerWidth <= 768 ? 4 : desktopReservePx;
+    const rawWidth = pdfContainer?.clientWidth || (window.innerWidth <= 768 ? window.innerWidth - 8 : window.innerWidth - 320);
+    const availableWidth = Math.max(260, rawWidth - reserve);
+    return Math.max(0.5, Math.min(availableWidth / baseViewport.width, 3));
+  }
+
   document.getElementById('pdf-fit-width')?.addEventListener('click', async () => {
     if (!pdfDocument || !pdfContainer) return;
 
     try {
       const page = await pdfDocument.getPage(pdfPageNumber);
-      const baseViewport = page.getViewport({ scale: 1 });
-      const availableWidth = Math.max(260, pdfContainer.clientWidth - 32);
-
-      pdfScale = Math.max(
-        0.5,
-        Math.min(availableWidth / baseViewport.width, 3)
-      );
-
+      pdfScale = getFitWidthScale(page);
       await renderPdfPage();
     } catch (error) {
       console.error('Could not fit PDF to width:', error);
@@ -839,11 +838,21 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // Re-render when the viewport changes or AI side drawer resizes desktop pane
+  let lastWindowWidth = window.innerWidth;
   window.addEventListener('resize', () => {
     if (!pdfDocument) return;
 
     clearTimeout(pdfResizeTimer);
-    pdfResizeTimer = setTimeout(() => renderPdfPage(), 150);
+    pdfResizeTimer = setTimeout(async () => {
+      if (Math.abs(window.innerWidth - lastWindowWidth) > 20) {
+        lastWindowWidth = window.innerWidth;
+        try {
+          const page = await pdfDocument.getPage(pdfPageNumber);
+          pdfScale = getFitWidthScale(page);
+        } catch (_) {}
+      }
+      renderPdfPage();
+    }, 150);
   });
 
   window.addEventListener('bb-ai-panel-toggle', () => {
@@ -851,9 +860,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     setTimeout(async () => {
       try {
         const page = await pdfDocument.getPage(pdfPageNumber);
-        const baseViewport = page.getViewport({ scale: 1 });
-        const availableWidth = Math.max(260, pdfContainer.clientWidth - 32);
-        pdfScale = Math.max(0.5, Math.min(availableWidth / baseViewport.width, 3));
+        pdfScale = getFitWidthScale(page);
         await renderPdfPage();
       } catch (_) {}
     }, 240);
@@ -865,9 +872,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     pdfResizeTimer = setTimeout(async () => {
       try {
         const page = await pdfDocument.getPage(pdfPageNumber);
-        const baseViewport = page.getViewport({ scale: 1 });
-        const availableWidth = Math.max(260, pdfContainer.clientWidth - 32);
-        pdfScale = Math.max(0.5, Math.min(availableWidth / baseViewport.width, 3));
+        pdfScale = getFitWidthScale(page);
         await renderPdfPage();
       } catch (_) {}
     }, 100);
@@ -897,9 +902,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       setTimeout(async () => {
         try {
           const page = await pdfDocument.getPage(pdfPageNumber);
-          const baseViewport = page.getViewport({ scale: 1 });
-          const availableWidth = Math.max(260, pdfContainer.clientWidth - 32);
-          pdfScale = Math.max(0.5, Math.min(availableWidth / baseViewport.width, 3));
+          pdfScale = getFitWidthScale(page);
           await renderPdfPage();
         } catch (_) {}
       }, 240);
@@ -999,9 +1002,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       // Automatically calculate fit-width scale on initial load to extend to full page
       try {
         const firstPage = await pdfDocument.getPage(1);
-        const baseViewport = firstPage.getViewport({ scale: 1 });
-        const availableWidth = Math.max(260, (pdfContainer?.clientWidth || window.innerWidth - 320) - 32);
-        pdfScale = Math.max(0.6, Math.min(availableWidth / baseViewport.width, 2.5));
+        pdfScale = Math.min(getFitWidthScale(firstPage), 2.5);
       } catch (_) {
         pdfScale = 1.35;
       }
