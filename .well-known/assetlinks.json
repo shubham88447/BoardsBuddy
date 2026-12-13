@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.vercel.boardsbuddy.twa",
+      "sha256_cert_fingerprints": [
+        "C5:F8:4A:2A:68:DA:88:BC:CD:DE:FC:25:3B:30:14:D8:FA:86:64:CE:38:38:7D:2A:AA:61:B9:FE:F2:D9:61:31"
+      ]
+    }
+  }
+]
