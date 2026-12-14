@@ -1,0 +1,16 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /api/
+Disallow: /pages/auth
+Disallow: /auth
+Disallow: /pages/profile
+Disallow: /profile
+Disallow: /pages/bookmarks
+Disallow: /bookmarks
+Disallow: /pages/viewer
+Disallow: /viewer
+Disallow: /pages/custom-tab
+Disallow: /custom-tab
+
+Sitemap: https://boardsbuddy.vercel.app/sitemap.xml
