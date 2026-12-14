@@ -1595,7 +1595,8 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values
   ('public-materials', 'public-materials', true, 26214400, array['application/pdf']),
   ('study-materials', 'study-materials', false, 26214400, array['application/pdf']),
-  ('chapter-thumbnails', 'chapter-thumbnails', true, 5242880, array['image/png', 'image/jpeg', 'image/webp'])
+  ('chapter-thumbnails', 'chapter-thumbnails', true, 5242880, array['image/png', 'image/jpeg', 'image/webp']),
+  ('avatars', 'avatars', true, 2097152, array['image/png', 'image/jpeg', 'image/webp'])
 on conflict (id) do update
 set
   public = excluded.public,
@@ -1614,10 +1615,14 @@ drop policy if exists "Admin Delete from Study Materials" on storage.objects;
 drop policy if exists "Admins can upload study assets" on storage.objects;
 drop policy if exists "Admins can update study assets" on storage.objects;
 drop policy if exists "Admins can delete study assets" on storage.objects;
+drop policy if exists "Public read access for student avatars" on storage.objects;
+drop policy if exists "Students can upload own avatar" on storage.objects;
+drop policy if exists "Students can update own avatar" on storage.objects;
+drop policy if exists "Students can delete own avatar" on storage.objects;
 
 create policy "Public read access for public-materials and thumbnails"
   on storage.objects for select to public
-  using (bucket_id in ('public-materials', 'chapter-thumbnails'));
+  using (bucket_id in ('public-materials', 'chapter-thumbnails', 'avatars'));
 
 create policy "Public read access for published textbook objects in legacy bucket"
   on storage.objects for select to public
@@ -1676,6 +1681,35 @@ create policy "Admins can delete study assets"
   using (
     bucket_id in ('public-materials', 'study-materials', 'chapter-thumbnails')
     and public.is_admin()
+  );
+
+create policy "Public read access for student avatars"
+  on storage.objects for select to public
+  using (bucket_id = 'avatars');
+
+create policy "Students can upload own avatar"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+create policy "Students can update own avatar"
+  on storage.objects for update to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  )
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+create policy "Students can delete own avatar"
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
   );
 
 -- ============================================================================

@@ -177,6 +177,97 @@ const AuthService = (function () {
   }
 
   /**
+   * Update authenticated student's display name and/or profile photo across Supabase Auth & public.profiles
+   */
+  async function updateUserProfile({ fullName, avatarUrl, removeAvatar = false } = {}) {
+    const user = await getCurrentUser();
+    if (!user || !user.id) {
+      throw new Error('Please sign in to update your account.');
+    }
+
+    const cleanName = String(fullName || '')
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (cleanName.length < 2 || cleanName.length > 60) {
+      throw new Error('Please enter a display name between 2 and 60 characters.');
+    }
+
+    let nextAvatarUrl;
+    const hasExplicitAvatarChange = removeAvatar || avatarUrl !== undefined;
+
+    if (removeAvatar) {
+      nextAvatarUrl = null;
+    } else if (avatarUrl !== undefined) {
+      const trimmedAvatar = avatarUrl === null ? '' : String(avatarUrl).trim();
+      if (!trimmedAvatar) {
+        nextAvatarUrl = null;
+      } else if (window.UI && typeof window.UI.safeHttpUrl === 'function') {
+        const checked = window.UI.safeHttpUrl(trimmedAvatar, { allowBlob: !bridge.isLive() });
+        if (!checked) {
+          throw new Error('Please provide a valid HTTPS profile photo URL.');
+        }
+        nextAvatarUrl = checked;
+      } else {
+        try {
+          const parsed = new URL(trimmedAvatar);
+          const allowedProtocols = bridge.isLive() ? ['https:', 'http:'] : ['https:', 'http:', 'blob:'];
+          if (!allowedProtocols.includes(parsed.protocol)) {
+            throw new Error('Invalid protocol');
+          }
+          nextAvatarUrl = parsed.href;
+        } catch {
+          throw new Error('Please provide a valid HTTPS profile photo URL.');
+        }
+      }
+    } else {
+      nextAvatarUrl = user.user_metadata?.avatar_url || user.user_metadata?.picture || null;
+    }
+
+    const metadataPatch = {
+      full_name: cleanName,
+      name: cleanName
+    };
+    if (hasExplicitAvatarChange) {
+      metadataPatch.avatar_url = nextAvatarUrl;
+      if (nextAvatarUrl === null) {
+        metadataPatch.picture = null;
+      }
+    }
+
+    if (bridge.isLive()) {
+      const { data, error } = await bridge.client.auth.updateUser({
+        data: metadataPatch
+      });
+      if (error) throw error;
+
+      const updatedUser = data?.user || {
+        ...user,
+        user_metadata: {
+          ...(user.user_metadata || {}),
+          ...metadataPatch
+        }
+      };
+
+      await syncUserProfile(updatedUser);
+      return updatedUser;
+    } else if (isDemoModeAllowed()) {
+      const updatedUser = {
+        ...user,
+        user_metadata: {
+          ...(user.user_metadata || {}),
+          ...metadataPatch
+        }
+      };
+      localStorage.setItem(config.STORAGE_KEYS.USER_SESSION, JSON.stringify(updatedUser));
+      return updatedUser;
+    } else {
+      throw new Error('Profile updates require a live authenticated connection.');
+    }
+  }
+
+  /**
    * Sign out current user
    */
   async function signOut() {
@@ -360,6 +451,7 @@ const AuthService = (function () {
     signIn,
     signInWithGoogle,
     syncUserProfile,
+    updateUserProfile,
     signOut,
     resetPassword,
     getCurrentUser,

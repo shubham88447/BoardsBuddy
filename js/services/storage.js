@@ -9,6 +9,7 @@
 const StorageService = (function () {
   const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
   const MAX_THUMBNAIL_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+  const MAX_AVATAR_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB
   const ALLOWED_PDF_MIME_TYPES = ['application/pdf'];
   const ALLOWED_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
   const PRIVATE_SIGNED_URL_TTL_SECONDS = 300; // 5 minutes
@@ -26,7 +27,8 @@ const StorageService = (function () {
     return {
       PUBLIC_MATERIALS: b.PUBLIC_MATERIALS || 'public-materials',
       MATERIALS: b.MATERIALS || 'study-materials',
-      THUMBNAILS: b.THUMBNAILS || 'chapter-thumbnails'
+      THUMBNAILS: b.THUMBNAILS || 'chapter-thumbnails',
+      AVATARS: b.AVATARS || 'avatars'
     };
   }
 
@@ -45,7 +47,16 @@ const StorageService = (function () {
 
   function isPublicBucket(bucketName) {
     const buckets = getBuckets();
-    return bucketName === buckets.PUBLIC_MATERIALS || bucketName === buckets.THUMBNAILS;
+    return (
+      bucketName === buckets.PUBLIC_MATERIALS ||
+      bucketName === buckets.THUMBNAILS ||
+      bucketName === buckets.AVATARS
+    );
+  }
+
+  function isImageBucket(bucketName) {
+    const buckets = getBuckets();
+    return bucketName === buckets.THUMBNAILS || bucketName === buckets.AVATARS;
   }
 
   function safeHttpUrl(rawUrl) {
@@ -73,9 +84,10 @@ const StorageService = (function () {
     }
 
     const buckets = getBuckets();
-    const isThumbnailBucket = options.bucketName === buckets.THUMBNAILS;
-    const maxBytes = options.maxBytes || (isThumbnailBucket ? MAX_THUMBNAIL_SIZE_BYTES : MAX_FILE_SIZE_BYTES);
-    const allowedMimeTypes = options.allowedMimeTypes || (isThumbnailBucket ? ALLOWED_IMAGE_MIME_TYPES : ALLOWED_PDF_MIME_TYPES);
+    const imageBucket = isImageBucket(options.bucketName);
+    const defaultImageLimit = options.bucketName === buckets.AVATARS ? MAX_AVATAR_SIZE_BYTES : MAX_THUMBNAIL_SIZE_BYTES;
+    const maxBytes = options.maxBytes || (imageBucket ? defaultImageLimit : MAX_FILE_SIZE_BYTES);
+    const allowedMimeTypes = options.allowedMimeTypes || (imageBucket ? ALLOWED_IMAGE_MIME_TYPES : ALLOWED_PDF_MIME_TYPES);
 
     if (typeof file.size !== 'number' || file.size <= 0) {
       throw new Error('Selected file is empty or corrupted.');
@@ -90,10 +102,10 @@ const StorageService = (function () {
     const fileName = String(file.name || '').toLowerCase();
     const fileType = String(file.type || '').toLowerCase();
 
-    if (isThumbnailBucket) {
+    if (imageBucket) {
       const validImageExt = /\.(png|jpe?g|webp)$/i.test(fileName);
       if (!allowedMimeTypes.includes(fileType) && !validImageExt) {
-        throw new Error('Only PNG, JPEG, and WEBP image files are permitted for thumbnails.');
+        throw new Error('Only PNG, JPEG, and WEBP image files are permitted.');
       }
     } else {
       const validPdfExt = fileName.endsWith('.pdf');
@@ -132,10 +144,9 @@ const StorageService = (function () {
       throw new Error('Security check failed: executable or HTML payload rejected.');
     }
 
-    const buckets = getBuckets();
-    const isThumbnailBucket = options.bucketName === buckets.THUMBNAILS;
+    const imageBucket = isImageBucket(options.bucketName);
 
-    if (isThumbnailBucket) {
+    if (imageBucket) {
       const isPng = bytes.length >= 8 &&
         bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
         bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
@@ -563,6 +574,150 @@ const StorageService = (function () {
   }
 
   /**
+   * Square-crop and resize a validated profile image client-side so avatars upload fast.
+   */
+  async function compressAvatarImage(file, verifiedMimeType, maxDimension = 320) {
+    const extMap = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+    const fallbackExt = extMap[verifiedMimeType] || 'jpg';
+
+    if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof Image === 'undefined') {
+      return { payload: file, mimeType: verifiedMimeType, ext: fallbackExt };
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('Could not decode selected image.'));
+        image.src = objectUrl;
+      });
+
+      const srcW = img.naturalWidth || img.width;
+      const srcH = img.naturalHeight || img.height;
+      if (!srcW || !srcH) {
+        return { payload: file, mimeType: verifiedMimeType, ext: fallbackExt };
+      }
+
+      const cropSide = Math.min(srcW, srcH);
+      const sx = Math.floor((srcW - cropSide) / 2);
+      const sy = Math.floor((srcH - cropSide) / 2);
+      const targetSide = Math.min(maxDimension, cropSide);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = targetSide;
+      canvas.height = targetSide;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        return { payload: file, mimeType: verifiedMimeType, ext: fallbackExt };
+      }
+      ctx.drawImage(img, sx, sy, cropSide, cropSide, 0, 0, targetSide, targetSide);
+
+      const encode = (mime, quality) =>
+        new Promise((resolve) => {
+          canvas.toBlob((blob) => resolve(blob), mime, quality);
+        });
+
+      let blob = await encode('image/webp', 0.86);
+      let outMime = 'image/webp';
+      let outExt = 'webp';
+
+      if (!blob || blob.type !== 'image/webp') {
+        blob = await encode('image/jpeg', 0.88);
+        outMime = 'image/jpeg';
+        outExt = 'jpg';
+      }
+
+      if (!blob || blob.size <= 0) {
+        return { payload: file, mimeType: verifiedMimeType, ext: fallbackExt };
+      }
+
+      return { payload: blob, mimeType: outMime, ext: outExt };
+    } catch {
+      return { payload: file, mimeType: verifiedMimeType, ext: fallbackExt };
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  /**
+   * Upload a student's own profile photo to the `avatars` bucket (folder-scoped by user ID).
+   */
+  async function uploadStudentAvatar(file) {
+    const b = getBridge();
+    const buckets = getBuckets();
+    const targetBucket = buckets.AVATARS;
+
+    const currentUser = window.AuthService && typeof window.AuthService.getCurrentUser === 'function'
+      ? await window.AuthService.getCurrentUser()
+      : null;
+    if (!currentUser || !currentUser.id) {
+      throw new Error('Please sign in to upload a profile photo.');
+    }
+
+    const verifiedMimeType = await validateFileSignature(file, {
+      bucketName: targetBucket,
+      maxBytes: MAX_AVATAR_SIZE_BYTES,
+      allowedMimeTypes: ALLOWED_IMAGE_MIME_TYPES
+    });
+
+    const processed = await compressAvatarImage(file, verifiedMimeType, 320);
+    if (processed.payload.size > MAX_AVATAR_SIZE_BYTES) {
+      throw new Error('Processed profile photo still exceeds the 2 MB limit.');
+    }
+
+    const safeUserId = String(currentUser.id).replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!safeUserId) {
+      throw new Error('Invalid user account identifier.');
+    }
+    const filePath = `${safeUserId}/avatar.${processed.ext}`;
+
+    if (b && b.isLive()) {
+      const { data, error } = await b.client.storage
+        .from(targetBucket)
+        .upload(filePath, processed.payload, {
+          cacheControl: '3600',
+          upsert: true,
+          contentType: processed.mimeType
+        });
+
+      if (error) {
+        const msg = String(error.message || '');
+        if (/bucket.*not found|not_found/i.test(msg)) {
+          throw new Error('Profile photo storage is not enabled yet. Please ask the administrator to run the student avatars SQL migration in Supabase.');
+        }
+        throw new Error(`Avatar upload failed: ${msg || 'Check permissions'}`);
+      }
+
+      const storedPath = data?.path || filePath;
+      const { data: urlData } = b.client.storage.from(targetBucket).getPublicUrl(storedPath);
+      const cacheBustedUrl = `${urlData.publicUrl}?v=${Date.now()}`;
+
+      return {
+        bucket: targetBucket,
+        path: storedPath,
+        storageRef: `${targetBucket}/${storedPath}`,
+        publicUrl: cacheBustedUrl
+      };
+    }
+
+    if (!b || typeof b.isDemoAllowed !== 'function' || !b.isDemoAllowed()) {
+      throw new Error('Storage service unavailable: live connection is required to upload profile photos.');
+    }
+
+    const demoBlobUrl = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(processed.payload)
+      : '';
+    return {
+      bucket: targetBucket,
+      path: filePath,
+      storageRef: `${targetBucket}/${filePath}`,
+      publicUrl: demoBlobUrl,
+      isLocalDemo: true
+    };
+  }
+
+  /**
    * Delete file from storage.
    */
   async function deleteFile(bucketName, path) {
@@ -589,6 +744,7 @@ const StorageService = (function () {
     getPdfSource,
     downloadResourcePdf,
     uploadFile,
+    uploadStudentAvatar,
     uploadAndSaveResource,
     getSignedUrl,
     deleteFile

@@ -20,7 +20,8 @@ const CONFIG = {
   STORAGE_BUCKETS: {
     PUBLIC_MATERIALS: 'public-materials',
     MATERIALS: 'study-materials',
-    THUMBNAILS: 'chapter-thumbnails'
+    THUMBNAILS: 'chapter-thumbnails',
+    AVATARS: 'avatars'
   },
 
   // Default App Settings

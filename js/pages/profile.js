@@ -1,6 +1,218 @@
 /**
  * BoardsBuddy - Student Profile Page Controller (pages/profile.html)
  */
+function renderAvatarElement(container, avatarUrl, displayName) {
+  if (!container) return;
+  const safeAvatarUrl = UI.safeHttpUrl(avatarUrl);
+  const initialChar = (displayName || 'S').trim().charAt(0).toUpperCase() || 'S';
+
+  container.innerHTML = '';
+  if (safeAvatarUrl) {
+    const img = document.createElement('img');
+    img.src = safeAvatarUrl;
+    img.alt = displayName || 'Student avatar';
+    img.referrerPolicy = 'no-referrer';
+    img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;';
+    img.addEventListener('error', () => {
+      container.textContent = initialChar;
+    });
+    container.appendChild(img);
+  } else {
+    container.textContent = initialChar;
+  }
+}
+
+function getProfileDisplayInfo(user) {
+  const name = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email?.split('@')[0] || 'Student';
+  const avatarUrl = user?.user_metadata?.avatar_url || user?.user_metadata?.picture || null;
+  return { name, avatarUrl };
+}
+
+function renderProfileHeader(user) {
+  const { name, avatarUrl } = getProfileDisplayInfo(user);
+  const nameEl = document.getElementById('profile-name');
+  const emailEl = document.getElementById('profile-email');
+  if (nameEl) nameEl.textContent = name;
+  if (emailEl) emailEl.textContent = user?.email || '';
+  renderAvatarElement(document.getElementById('profile-avatar-circle'), avatarUrl, name);
+  return { name, avatarUrl };
+}
+
+function setupProfileEditModal(initialUser) {
+  let activeUser = initialUser;
+  const modal = document.getElementById('edit-profile-modal');
+  const editBtn = document.getElementById('profile-edit-btn');
+  const avatarEditBtn = document.getElementById('profile-avatar-edit-btn');
+  const closeBtn = document.getElementById('edit-profile-close-btn');
+  const cancelBtn = document.getElementById('edit-profile-cancel-btn');
+  const form = document.getElementById('edit-profile-form');
+  const nameInput = document.getElementById('edit-display-name');
+  const avatarPreview = document.getElementById('edit-avatar-preview');
+  const avatarFileInput = document.getElementById('edit-avatar-file');
+  const chooseAvatarBtn = document.getElementById('edit-avatar-choose-btn');
+  const removeAvatarBtn = document.getElementById('edit-avatar-remove-btn');
+  const errorEl = document.getElementById('edit-profile-error');
+  const saveBtn = document.getElementById('edit-profile-save-btn');
+
+  let pendingFile = null;
+  let pendingPreviewUrl = '';
+  let removeAvatarRequested = false;
+
+  function revokePendingPreview() {
+    if (pendingPreviewUrl) {
+      URL.revokeObjectURL(pendingPreviewUrl);
+      pendingPreviewUrl = '';
+    }
+  }
+
+  function showEditError(message) {
+    if (!errorEl) return;
+    if (message) {
+      errorEl.textContent = message;
+      errorEl.style.display = 'block';
+    } else {
+      errorEl.textContent = '';
+      errorEl.style.display = 'none';
+    }
+  }
+
+  function refreshEditPreview() {
+    const { name: savedName, avatarUrl } = getProfileDisplayInfo(activeUser);
+    const previewName = nameInput?.value?.trim() || savedName;
+    const effectiveUrl = removeAvatarRequested ? null : (pendingPreviewUrl || avatarUrl);
+    renderAvatarElement(avatarPreview, effectiveUrl, previewName);
+    if (removeAvatarBtn) {
+      removeAvatarBtn.style.display = effectiveUrl ? 'inline-flex' : 'none';
+    }
+  }
+
+  function openEditModal() {
+    if (!modal || typeof modal.showModal !== 'function') return;
+    pendingFile = null;
+    removeAvatarRequested = false;
+    revokePendingPreview();
+    if (avatarFileInput) avatarFileInput.value = '';
+    if (nameInput) nameInput.value = getProfileDisplayInfo(activeUser).name;
+    showEditError('');
+    refreshEditPreview();
+    modal.showModal();
+    nameInput?.focus();
+  }
+
+  async function closeEditModal() {
+    revokePendingPreview();
+    pendingFile = null;
+    removeAvatarRequested = false;
+    if (avatarFileInput) avatarFileInput.value = '';
+    showEditError('');
+    await UI.closeTopLayer(modal);
+  }
+
+  editBtn?.addEventListener('click', openEditModal);
+  avatarEditBtn?.addEventListener('click', openEditModal);
+  closeBtn?.addEventListener('click', closeEditModal);
+  cancelBtn?.addEventListener('click', closeEditModal);
+  modal?.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    closeEditModal();
+  });
+  modal?.addEventListener('click', (e) => {
+    if (e.target === modal) closeEditModal();
+  });
+
+  nameInput?.addEventListener('input', () => {
+    showEditError('');
+    if (!pendingPreviewUrl && (removeAvatarRequested || !getProfileDisplayInfo(activeUser).avatarUrl)) {
+      refreshEditPreview();
+    }
+  });
+
+  chooseAvatarBtn?.addEventListener('click', () => {
+    avatarFileInput?.click();
+  });
+
+  avatarFileInput?.addEventListener('change', async () => {
+    const file = avatarFileInput.files?.[0];
+    if (!file) return;
+    showEditError('');
+    try {
+      if (window.StorageService && typeof window.StorageService.validateFileSignature === 'function') {
+        await window.StorageService.validateFileSignature(file, {
+          bucketName: 'avatars',
+          maxBytes: 2 * 1024 * 1024,
+          allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp']
+        });
+      }
+      revokePendingPreview();
+      pendingFile = file;
+      pendingPreviewUrl = URL.createObjectURL(file);
+      removeAvatarRequested = false;
+      refreshEditPreview();
+    } catch (err) {
+      pendingFile = null;
+      avatarFileInput.value = '';
+      showEditError(err.message || 'Please choose a valid PNG, JPG, or WEBP image under 2 MB.');
+    }
+  });
+
+  removeAvatarBtn?.addEventListener('click', () => {
+    revokePendingPreview();
+    pendingFile = null;
+    if (avatarFileInput) avatarFileInput.value = '';
+    removeAvatarRequested = true;
+    showEditError('');
+    refreshEditPreview();
+  });
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showEditError('');
+
+    const rawName = nameInput?.value || '';
+    const cleanName = rawName.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+    if (cleanName.length < 2 || cleanName.length > 60) {
+      showEditError('Please enter a display name between 2 and 60 characters.');
+      nameInput?.focus();
+      return;
+    }
+
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+    }
+
+    try {
+      let nextAvatarUrl;
+      if (pendingFile) {
+        if (!window.StorageService || typeof window.StorageService.uploadStudentAvatar !== 'function') {
+          throw new Error('Photo upload service is unavailable right now.');
+        }
+        const uploaded = await window.StorageService.uploadStudentAvatar(pendingFile);
+        nextAvatarUrl = uploaded.publicUrl;
+      }
+
+      const updatedUser = await AuthService.updateUserProfile({
+        fullName: cleanName,
+        avatarUrl: nextAvatarUrl,
+        removeAvatar: removeAvatarRequested
+      });
+
+      activeUser = updatedUser;
+      renderProfileHeader(updatedUser);
+      await UI.updateHeaderContext();
+      await closeEditModal();
+      UI.showToast('Account details updated!', 'success');
+    } catch (err) {
+      showEditError(err.message || 'Could not update your account details. Please try again.');
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save Changes';
+      }
+    }
+  });
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   UI.renderStudyNav('textbooks');
 
@@ -10,28 +222,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
-  const name = user.user_metadata?.full_name || user.user_metadata?.name || user.email?.split('@')[0] || 'Student';
-  const avatarUrl = user.user_metadata?.avatar_url || user.user_metadata?.picture || null;
-  document.getElementById('profile-name').textContent = name;
-  document.getElementById('profile-email').textContent = user.email || '';
-
-  const avatarCircle = document.getElementById('profile-avatar-circle');
-  const safeAvatarUrl = UI.safeHttpUrl(avatarUrl);
-  const initialChar = (name || 'S').charAt(0).toUpperCase();
-  if (safeAvatarUrl) {
-    avatarCircle.innerHTML = '';
-    const img = document.createElement('img');
-    img.src = safeAvatarUrl;
-    img.alt = name;
-    img.referrerPolicy = 'no-referrer';
-    img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:50%;';
-    img.addEventListener('error', () => {
-      avatarCircle.textContent = initialChar;
-    });
-    avatarCircle.appendChild(img);
-  } else {
-    avatarCircle.textContent = initialChar;
-  }
+  renderProfileHeader(user);
+  setupProfileEditModal(user);
 
   const joinedEl = document.getElementById('profile-joined-date');
   if (joinedEl && user.created_at) {
