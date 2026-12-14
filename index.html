@@ -110,50 +110,150 @@
     </span>
   </div>
 
-  <!-- Hero Section (Wireframe 1) -->
+  <!-- Hero Section -->
   <main>
-    <section class="hero-section">
+    <section class="hero-section bb-hero-animated">
       <div class="hero-glow"></div>
+      <div class="hero-orb hero-orb-right" aria-hidden="true"></div>
+      <div class="hero-grid-bg" aria-hidden="true"></div>
 
-      <div class="hero-badge">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-          <polygon
-            points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-        </svg>
-        <span>100% Free for Maharashtra Board SSC Students</span>
+      <div class="hero-split">
+        <div class="hero-copy bb-hero-stagger">
+          <div class="hero-badge">
+            <span class="hero-live-dot" aria-hidden="true"></span>
+            <span>100% Free &bull; Board Exams &amp; AI Study Companion</span>
+          </div>
+
+          <h1 class="hero-title">
+            Your Board Exams, <span class="gradient-text">Made Easier.</span>
+          </h1>
+
+          <p class="hero-subtitle">
+            Official Textbooks, Chapter Notes, Formula Sheets, Previous Year Papers, Quizzes, and a built-in Hinglish/English AI Tutor &mdash; everything you need in one fast workspace.
+          </p>
+
+          <div class="hero-actions">
+            <a href="pages/select.html" class="btn btn-lg btn-primary bb-btn-glow" id="get-started-btn">
+              <span>Start Studying Free</span>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <line x1="5" y1="12" x2="19" y2="12" />
+                <polyline points="12 5 19 12 12 19" />
+              </svg>
+            </a>
+            <a href="pages/textbooks.html" class="btn btn-lg btn-secondary">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+              </svg>
+              <span>Explore Textbooks</span>
+            </a>
+          </div>
+
+          <div class="hero-stats-row">
+            <div class="hero-stat-pill">
+              <strong>6 Study Modes</strong>
+              <span>Textbooks to PYQ Solutions</span>
+            </div>
+            <div class="hero-stat-pill">
+              <strong>Scan &amp; Ask AI</strong>
+              <span>Hinglish &amp; English steps</span>
+            </div>
+            <div class="hero-stat-pill">
+              <strong>&#8377;0 Always</strong>
+              <span>No paywalls, clean UI</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Live Preview Card -->
+        <div class="hero-showcase-wrap">
+          <div class="hero-showcase-card" id="hero-showcase-card">
+            <div class="showcase-topbar">
+              <div class="showcase-dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <span class="showcase-title">BoardsBuddy Live Workspace</span>
+              <button type="button" id="hero-demo-toggle-btn" class="showcase-pause-btn">Pause</button>
+            </div>
+
+            <div class="showcase-tabs" role="tablist" aria-label="BoardsBuddy Study Features Preview">
+              <button type="button" class="showcase-tab is-active" role="tab" aria-selected="true" data-hero-tab="0">Scan PYQ</button>
+              <button type="button" class="showcase-tab" role="tab" aria-selected="false" data-hero-tab="1">Hinglish AI</button>
+              <button type="button" class="showcase-tab" role="tab" aria-selected="false" data-hero-tab="2">MCQ Quiz</button>
+            </div>
+
+            <div class="showcase-stage">
+              <div class="showcase-panel is-active" data-hero-panel="0">
+                <div class="showcase-doc-snippet">
+                  <div class="showcase-chip">Maths Part 1 &bull; Chapter 2 PYQ</div>
+                  <p class="showcase-q-text">Solve by factorisation: <code>x&sup2; + x &minus; 20 = 0</code> (2 Marks)</p>
+                  <div class="showcase-scan-box" aria-hidden="true">
+                    <span class="showcase-scan-beam"></span>
+                    <span class="showcase-scan-tag">Scanned Region</span>
+                  </div>
+                </div>
+                <div class="showcase-ai-reply">
+                  <div class="showcase-ai-head">BoardsBuddy AI &bull; Step-by-Step</div>
+                  <ol class="showcase-steps-mini">
+                    <li>Find factors of &minus;20 with sum +1: <strong>+5 &amp; &minus;4</strong></li>
+                    <li>Split middle term: <code>(x + 5)(x &minus; 4) = 0</code></li>
+                    <li>Roots: <strong>x = &minus;5</strong> or <strong>x = 4</strong></li>
+                  </ol>
+                </div>
+              </div>
+
+              <div class="showcase-panel" data-hero-panel="1" hidden>
+                <div class="showcase-doc-snippet">
+                  <div class="showcase-chip">Science Part 2 &bull; Selected Text</div>
+                  <p class="showcase-q-text">&ldquo;Mitosis produces two genetically identical daughter cells for growth and tissue repair.&rdquo;</p>
+                </div>
+                <div class="showcase-ai-reply">
+                  <div class="showcase-ai-head">Hinglish Explanation</div>
+                  <p style="font-size: 0.85rem; line-height: 1.5; margin: 0;">
+                    <strong>Simple matlab:</strong> Mitosis ek cell division process hai jisme ek parent cell divide hokar <strong>2 exact same copy</strong> cells banata hai &mdash; jaise chot lagne par naya skin tissue heal hota hai!
+                  </p>
+                </div>
+              </div>
+
+              <div class="showcase-panel" data-hero-panel="2" hidden>
+                <div class="showcase-doc-snippet">
+                  <div class="showcase-chip">Quick Quiz &bull; Q 4 of 10</div>
+                  <p class="showcase-q-text">Which gas turns lime water milky during cellular respiration?</p>
+                </div>
+                <div class="showcase-quiz-opts">
+                  <div class="showcase-quiz-opt">A. Oxygen (O&#8322;)</div>
+                  <div class="showcase-quiz-opt is-correct">B. Carbon Dioxide (CO&#8322;) &#10003;</div>
+                  <div class="showcase-quiz-opt">C. Nitrogen (N&#8322;)</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <h1 class="hero-title">
-        Your Board Exams, <span class="gradient-text">Made Easier.</span>
-      </h1>
-
-      <p class="hero-subtitle">
-        Textbooks, Notes, Short Notes and PYQs — all in one place. Master Mathematics and Science with verified syllabus
-        materials, formula sheets, and solved previous papers.
-      </p>
-
-      <div class="hero-actions">
-        <a href="pages/select.html" class="btn btn-lg btn-primary" id="get-started-btn">
-          <span>Get Started</span>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <line x1="5" y1="12" x2="19" y2="12" />
-            <polyline points="12 5 19 12 12 19" />
-          </svg>
-        </a>
-        <a href="pages/textbooks.html" class="btn btn-lg btn-secondary">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-            <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-          </svg>
-          <span>Explore Textbooks</span>
-        </a>
+      <!-- Capabilities Strip -->
+      <div class="capabilities-strip" aria-label="Key study modules">
+        <span>Official Textbooks</span>
+        <span>Chapter Notes</span>
+        <span>Formula Sheets</span>
+        <span>2020&ndash;2026 PYQs</span>
+        <span>Step-by-Step Solutions</span>
+        <span>Scan Question OCR</span>
+        <span>Hinglish AI Tutor</span>
+        <span>Chapter MCQ Quizzes</span>
       </div>
 
       <!-- Feature Grid -->
       <div class="main-container" style="padding-bottom: 0;">
+        <div class="section-heading-block bb-scroll-reveal">
+          <span class="badge badge-primary">All-In-One Toolkit</span>
+          <h2>Everything You Need to Score Higher</h2>
+          <p>Switch cleanly between textbooks, concise revision notes, solved papers, quizzes, and instant AI help.</p>
+        </div>
+
         <div class="features-grid">
           <!-- 1. Textbooks -->
-          <div class="feature-card">
+          <div class="feature-card bb-scroll-reveal">
             <div class="feature-icon-wrapper" style="background: rgba(79, 70, 229, 0.1); color: var(--primary-600);">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
@@ -168,7 +268,7 @@
           </div>
 
           <!-- 2. Comprehensive Notes -->
-          <div class="feature-card">
+          <div class="feature-card bb-scroll-reveal">
             <div class="feature-icon-wrapper" style="background: rgba(6, 182, 212, 0.1); color: #0891b2;">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -185,21 +285,21 @@
           </div>
 
           <!-- 3. Short Notes -->
-          <div class="feature-card">
+          <div class="feature-card bb-scroll-reveal">
             <div class="feature-icon-wrapper" style="background: rgba(245, 158, 11, 0.1); color: #d97706;">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
               </svg>
             </div>
             <h3>Quick Formula Sheets</h3>
-            <p>Cheat sheets containing all vital Mathematical & Physics formulas, Important Points and reaction
+            <p>Cheat sheets containing all vital Mathematical &amp; Physics formulas, Important Points and reaction
               equations for rapid exam revision.</p>
             <a href="pages/short-notes.html" class="btn btn-sm btn-outline" style="margin-top: 1rem;">Formula Sheets
               &rarr;</a>
           </div>
 
           <!-- 4. PYQs Papers -->
-          <div class="feature-card">
+          <div class="feature-card bb-scroll-reveal">
             <div class="feature-icon-wrapper" style="background: rgba(16, 185, 129, 0.1); color: #059669;">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
@@ -209,13 +309,13 @@
               </svg>
             </div>
             <h3>Year-Wise PYQ Papers</h3>
-            <p>Complete original board question papers from 2020 to 2026 (March & July sessions) with marks distribution
+            <p>Complete original board question papers from 2020 to 2026 (March &amp; July sessions) with marks distribution
               and time guidelines.</p>
             <a href="pages/pyqs.html" class="btn btn-sm btn-outline" style="margin-top: 1rem;">Browse Papers &rarr;</a>
           </div>
 
           <!-- 5. Chapterwise PYQs -->
-          <div class="feature-card">
+          <div class="feature-card bb-scroll-reveal">
             <div class="feature-icon-wrapper" style="background: rgba(139, 92, 246, 0.1); color: #7c3aed;">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="8" y1="6" x2="21" y2="6" />
@@ -234,7 +334,7 @@
           </div>
 
           <!-- 6. PYQ Solutions -->
-          <div class="feature-card">
+          <div class="feature-card bb-scroll-reveal">
             <div class="feature-icon-wrapper" style="background: rgba(236, 72, 153, 0.1); color: #db2777;">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
@@ -249,14 +349,39 @@
           </div>
         </div>
 
+        <!-- 3-Step Workflow Section -->
+        <div class="workflow-section bb-scroll-reveal">
+          <div class="section-heading-block" style="margin-bottom: 2rem;">
+            <span class="badge badge-primary">Built for Speed</span>
+            <h2>Study Smarter in 3 Simple Steps</h2>
+          </div>
+          <div class="workflow-grid">
+            <div class="workflow-step-card">
+              <div class="workflow-step-num">01</div>
+              <h3>Pick Your Board &amp; Class</h3>
+              <p>Choose your board curriculum once and keep all subjects, chapters, and bookmarks tailored automatically.</p>
+            </div>
+            <div class="workflow-step-card">
+              <div class="workflow-step-num">02</div>
+              <h3>Open Any PDF &amp; Bookmark</h3>
+              <p>Read textbooks, notes, and previous papers distraction-free on desktop or mobile with zoom and bookmarks.</p>
+            </div>
+            <div class="workflow-step-card">
+              <div class="workflow-step-num">03</div>
+              <h3>Ask AI or Practice MCQs</h3>
+              <p>Select text or scan any tough PYQ question directly inside the PDF viewer to get step-by-step Hinglish help.</p>
+            </div>
+          </div>
+        </div>
+
         <!-- Chapter-Wise Quiz Highlight Banner -->
-        <div class="quiz-promo-banner">
+        <div class="quiz-promo-banner bb-scroll-reveal">
           <div style="text-align: left;">
             <span class="badge badge-primary" style="margin-bottom: 0.5rem;">Interactive Practice</span>
             <h3 style="font-size: 1.35rem; margin-bottom: 0.35rem;">Chapter-Wise MCQ Quiz</h3>
             <p style="font-size: 0.95rem; max-width: 620px;">Test your preparation across one or multiple chapters with randomized MCQs, instant scoring, and detailed explanations.</p>
           </div>
-          <a href="pages/quiz.html" class="btn btn-lg btn-primary" style="flex-shrink: 0;">
+          <a href="pages/quiz.html" class="btn btn-lg btn-primary bb-btn-glow" style="flex-shrink: 0;">
             <span>Practice Chapter Quiz &rarr;</span>
           </a>
         </div>
@@ -320,6 +445,7 @@
   <script defer src="js/services/auth.js"></script>
   <script defer src="js/services/db.js"></script>
   <script defer src="js/utils/ui.js"></script>
+  <script defer src="js/pages/home.js"></script>
 </body>
 
 </html>
