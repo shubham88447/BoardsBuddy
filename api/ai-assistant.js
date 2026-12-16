@@ -85,6 +85,8 @@ function getServerConfig() {
   const geminiApiKey = cleanEnv(process.env.GEMINI_API_KEY);
   const rawModel = cleanEnv(process.env.GEMINI_MODEL || 'gemini-flash-lite-latest');
   const geminiModel = rawModel.replace(/[^a-zA-Z0-9._-]/g, '') || 'gemini-flash-lite-latest';
+  const rawVisionModel = cleanEnv(process.env.GEMINI_VISION_MODEL || '');
+  const geminiVisionModel = (rawVisionModel.replace(/[^a-zA-Z0-9._-]/g, '') || 'gemini-flash-lite-latest');
   const rawFallback = cleanEnv(process.env.GEMINI_FALLBACK_MODEL || '');
   let geminiFallbackModels = [];
   if (rawFallback.toLowerCase() !== 'none') {
@@ -106,6 +108,7 @@ function getServerConfig() {
     serviceRoleKey,
     geminiApiKey,
     geminiModel,
+    geminiVisionModel,
     geminiFallbackModels,
     gemmaThinkingLevel
   };
@@ -171,7 +174,7 @@ function extractSearchTerms(text) {
   )).slice(0, 24);
 }
 
-async function fetchRelevantTextbookExcerpts({ cfg, chapterId, subjectId, queryText }) {
+async function fetchRelevantTextbookExcerpts({ cfg, chapterId, subjectId, chapterName, queryText }) {
   const isUuid = (v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || '').trim());
   const cleanChapterId = isUuid(chapterId) ? String(chapterId).trim() : '';
   const cleanSubjectId = isUuid(subjectId) ? String(subjectId).trim() : '';
@@ -188,7 +191,7 @@ async function fetchRelevantTextbookExcerpts({ cfg, chapterId, subjectId, queryT
     return h;
   };
 
-  async function queryTable(filterParam, limit = 3) {
+  async function queryTable(filterParam, limit = 30) {
     const url = `${cfg.supabaseUrl}/rest/v1/textbook_chapter_extracts?select=chapter_title,subject_name,pages_json&${filterParam}&limit=${limit}`;
     const resp = await fetch(url, { method: 'GET', headers: buildHeaders() });
     if (!resp.ok) return [];
@@ -199,10 +202,10 @@ async function fetchRelevantTextbookExcerpts({ cfg, chapterId, subjectId, queryT
   let rows = [];
   try {
     if (cleanChapterId) {
-      rows = await queryTable(`chapter_id=eq.${encodeURIComponent(cleanChapterId)}`, 3);
+      rows = await queryTable(`chapter_id=eq.${encodeURIComponent(cleanChapterId)}`, 5);
     }
     if (rows.length === 0 && cleanSubjectId) {
-      rows = await queryTable(`subject_id=eq.${encodeURIComponent(cleanSubjectId)}`, 5);
+      rows = await queryTable(`subject_id=eq.${encodeURIComponent(cleanSubjectId)}`, 30);
     }
   } catch {
     return '';
@@ -211,16 +214,23 @@ async function fetchRelevantTextbookExcerpts({ cfg, chapterId, subjectId, queryT
   if (!rows.length) return '';
 
   const terms = extractSearchTerms(queryText);
+  const chapterTerms = extractSearchTerms(chapterName);
   const candidates = [];
 
   for (const row of rows) {
     const pages = Array.isArray(row.pages_json) ? row.pages_json : [];
     const label = row.chapter_title || row.subject_name || 'Official Textbook';
+    const labelLower = label.toLowerCase();
+    let chapterBonus = 0;
+    for (const ct of chapterTerms) {
+      if (labelLower.includes(ct)) chapterBonus += 8;
+    }
+
     for (const pg of pages) {
       const txt = scrubPII(String(pg?.text || '').replace(/\s+/g, ' ').trim());
       if (!txt) continue;
       const lower = txt.toLowerCase();
-      let score = 0;
+      let score = chapterBonus;
       for (const term of terms) {
         if (lower.includes(term)) {
           score += term.length >= 5 ? 3 : 1;
@@ -275,7 +285,7 @@ function buildSystemPrompt({ language, context, maxOutputTokens, hasDevanagariIn
   if (hasVisionImage) {
     rules.push(
       isVisualPuzzle
-        ? '7. CROSSWORD / PUZZLE / TABLE IMAGE CHECK (MANDATORY): Before writing any final summary table, carefully read the grid image and print ONE short Grid Check bullet per clue showing `[No. Direction]: [exact total boxes in row/col] boxes, intersecting letter "[X]" at position [k] -> [WORD]` (for example, verify total letter count == box count and letter at position k matches the crossing letter). NEVER guess words whose letter count or crossing letter does not fit the drawn boxes.'
+        ? '7. CROSSWORD / PUZZLE / TABLE IMAGE CHECK (MANDATORY): Inspect the drawn grid columns/rows carefully. For EVERY clue, BEFORE writing the final answer or table, spell out your candidate letter-by-letter numbered `1..N` to prove BOTH exact box count and crossing letter (for example: `1:S 2:O 3:C 4:I 5:A(crosses A) 6:L = 6 letters -> SOCIAL`, or `1:G 2:O 3:O 4:D(crosses D) 5:F 6:O 7:O 8:D = 8 letters -> GOOD FOOD`). If the letter count or crossing letter does NOT match the drawn boxes (like guessing 10-letter MEDITATION for 7 boxes, or DIET for 8 boxes), REJECT that word and find the exact textbook term that fits.'
         : '7. Visual image attached (diagram / table / regional scan): inspect every box, label, arrow, and Devanagari word in the image carefully before answering.'
     );
   }
@@ -671,17 +681,30 @@ async function handleAskQuestion(req, res, user, cfg) {
     cfg,
     chapterId: cleanContext.chapterId,
     subjectId: cleanContext.subjectId,
-    queryText: `${effectiveQuestion} ${rawSelectedText} ${cleanContext.chapter}`
+    chapterName: cleanContext.chapter,
+    queryText: `${effectiveQuestion} ${rawSelectedText} ${cleanContext.chapter} ${cleanContext.title}`
   }).catch(() => '');
 
   const maxOutputTokens = Math.min(Math.max(Number(quota.max_output_tokens) || 700, 128), 4096);
   const hasVisionImage = Boolean(parsedImagePart && quota.vision_enabled === true);
-  const fallbackList = Array.isArray(cfg.geminiFallbackModels) ? cfg.geminiFallbackModels : [];
+
+  // Route Vision image queries (diagrams/crosswords/regional scans) through Gemini Flash Vision first
+  // when configured/available, while keeping high-volume text-only queries on cfg.geminiModel.
+  const baseFallbacks = Array.isArray(cfg.geminiFallbackModels) ? cfg.geminiFallbackModels : [];
+  let modelChain;
+  if (hasVisionImage && cfg.geminiVisionModel && cfg.geminiVisionModel !== cfg.geminiModel) {
+    modelChain = Array.from(new Set([cfg.geminiVisionModel, cfg.geminiModel, ...baseFallbacks]));
+  } else {
+    modelChain = Array.from(new Set([cfg.geminiModel, ...baseFallbacks]));
+  }
+
+  const primaryModel = modelChain[0];
+  const fallbackList = modelChain.slice(1);
   const primaryTimeoutMs = fallbackList.length > 0 ? (hasVisionImage && isVisualPuzzle ? 18000 : 12000) : GEMINI_TIMEOUT_MS;
 
   let aiResult = await invokeGoogleAiModel({
     cfg,
-    model: cfg.geminiModel,
+    model: primaryModel,
     historyContents,
     userParts,
     language,
