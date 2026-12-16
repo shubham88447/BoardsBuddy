@@ -79,11 +79,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     return isScanMode;
   }
 
+  function getCurrentPdfPageExcerpt(maxChars = 900) {
+    if (!pdfTextLayer) return '';
+    const raw = String(pdfTextLayer.innerText || pdfTextLayer.textContent || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!isCleanPdfExtractedText(raw)) return '';
+    return raw.slice(0, maxChars);
+  }
+
   if (window.AiAssistant && typeof window.AiAssistant.init === 'function') {
     window.AiAssistant.init({
       getStudyContext: () => ({
         ...activeStudyContext,
-        pageNumber: pdfDocument ? pdfPageNumber : null
+        pageNumber: pdfDocument ? pdfPageNumber : null,
+        pageExcerpt: pdfDocument ? getCurrentPdfPageExcerpt(900) : ''
       }),
       onRequestScan: () => setScanMode(true)
     });
@@ -501,6 +511,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (compact.length < 10) return false;
     // Reject replacement/Private-Use glyph artifacts from broken PDF font CMaps
     if (/[\uFFFD\uE000-\uF8FF]/.test(str)) return false;
+
+    // Legacy non-Unicode Hindi/Marathi PDFs (KrutiDev / ShreeLipi) encode Devanagari in odd ASCII punctuation/letters
+    const subjectMeta = `${activeStudyContext.subject || ''} ${activeStudyContext.title || ''}`;
+    const isRegionalSubject = /\b(hindi|marathi|sanskrit)\b/i.test(subjectMeta);
+    const hasDevanagari = /[\u0900-\u097F]/.test(str);
+    if (isRegionalSubject && !hasDevanagari && /[A-Za-z]{4,}/.test(str) && !/\b(march|july|june|september|board|question|paper|page|marks|section)\b/i.test(str)) {
+      return false;
+    }
+
     const alnumCount = (compact.match(/[a-zA-Z0-9\u0900-\u097F]/g) || []).length;
     if (alnumCount < 5) return false;
     const validChars = (compact.match(/[a-zA-Z0-9.,;:?!'"()[\]{}%+\-*/=<>₹$€£¥°±×÷√π^_|&\u0900-\u097F]/g) || []).length;
@@ -702,8 +721,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       ocrImageSource = ocrCanvas.toDataURL('image/png');
     }
 
-    // 4. Compact preview / optional diagram attachment (capped <= 220 KB)
-    const maxPreviewW = 900;
+    // 4. Crisp preview / diagram-crossword attachment (capped <= 215 KB)
+    const maxPreviewW = 1100;
     const prevScale = cropSourceCanvas.width > maxPreviewW ? (maxPreviewW / cropSourceCanvas.width) : 1;
     const prevCanvas = document.createElement('canvas');
     prevCanvas.width = Math.max(1, Math.round(cropSourceCanvas.width * prevScale));
@@ -713,9 +732,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     prevCtx.fillRect(0, 0, prevCanvas.width, prevCanvas.height);
     prevCtx.drawImage(cropSourceCanvas, 0, 0, cropSourceCanvas.width, cropSourceCanvas.height, 0, 0, prevCanvas.width, prevCanvas.height);
 
-    let previewDataUrl = prevCanvas.toDataURL('image/jpeg', 0.85);
-    if (previewDataUrl.length > 220000) {
-      previewDataUrl = prevCanvas.toDataURL('image/jpeg', 0.65);
+    let previewDataUrl = prevCanvas.toDataURL('image/jpeg', 0.86);
+    if (previewDataUrl.length > 215000) {
+      previewDataUrl = prevCanvas.toDataURL('image/jpeg', 0.72);
+    }
+    if (previewDataUrl.length > 215000) {
+      previewDataUrl = prevCanvas.toDataURL('image/jpeg', 0.58);
     }
 
     return { ocrImageSource, previewDataUrl, exactPdfText };

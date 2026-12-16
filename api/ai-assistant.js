@@ -156,10 +156,12 @@ async function callSupabaseRpc(fnName, params, cfg, userJwt = null) {
   return data;
 }
 
-function buildSystemPrompt({ language, context, maxOutputTokens }) {
+function buildSystemPrompt({ language, context, maxOutputTokens, hasDevanagariInput, hasVisionImage }) {
   const langInstruction = language === 'hinglish'
     ? 'Respond in clear, friendly Hinglish (natural Hindi in Roman script with accurate English scientific/math terms and formulas).'
-    : 'Respond in clear, simple, student-friendly English.';
+    : (hasDevanagariInput
+        ? 'The student question is in Hindi or Marathi (Devanagari script). Respond clearly in that same language (Devanagari script) using standard board textbook terminology.'
+        : 'Respond in clear, simple, student-friendly English.');
 
   const targetWords = Math.max(120, Math.round((Number(maxOutputTokens) || 700) * 0.55));
   const contextLines = [];
@@ -170,18 +172,33 @@ function buildSystemPrompt({ language, context, maxOutputTokens }) {
   if (context.title) contextLines.push(`Material: ${context.title}`);
   if (context.pageNumber) contextLines.push(`Page: ${context.pageNumber}`);
 
-  return [
-    'Internal role: BoardsBuddy AI Study Assistant helping school students. NEVER say "Hello! I am your BoardsBuddy AI Study Assistant" or introduce yourself, and NEVER repeat the student\'s class/board back to them.',
-    langInstruction,
-    'Rules:',
+  const rules = [
     '1. Start DIRECTLY with the answer or Step 1 (keep any opening context to 1–2 short lines maximum, zero filler or boilerplate notes).',
-    '2. Match explanation depth to the student\'s class level.',
+    '2. Align strictly with the student\'s Board & Class textbook syllabus (e.g. Balbharati SSC / NCERT), textbook definitions, and board-exam marking scheme (clear point-wise steps for 2–4 mark questions). Avoid off-syllabus college-level methods.',
     '3. For math/science numericals and formulas: show concise step-by-step calculations, ALWAYS wrap formulas in $...$ or $$...$$ (never in backticks), and keep exact units. Inside $...$/$$...$$ NEVER write ₹, ¥, or \\₹ — write \\text{Rs. } instead (or write ₹ outside $...$). Treat OCR ¥ in Indian board problems as ₹.',
     '4. Format cleanly: each bullet (- ) on its own line, minimal headings, Markdown tables with each row on its own line.',
     `5. Complete your full answer and final conclusion cleanly within ~${targetWords} words so you NEVER stop mid-sentence. Prioritize the direct solution/answer over optional checklists.`,
-    '6. NEVER invent textbook page numbers or quotes. If OCR text or a diagram is blurry/missing values, state what is unclear in 1 line before solving.',
+    '6. NEVER invent textbook page numbers or quotes. If OCR text or a diagram is genuinely blurry/missing values, state what is unclear in 1 line before solving.'
+  ];
+
+  if (hasVisionImage) {
+    rules.push(
+      '7. Visual image attached (crossword / diagram / table / regional question): inspect every box, label, blank square, arrow, and Devanagari word in the image carefully BEFORE answering. For crosswords, count the exact boxes in each numbered row/column and verify the exact intersecting letter from given words so every answer word fits both the clue and the exact box grid.'
+    );
+  }
+
+  const promptBlocks = [
+    'Internal role: BoardsBuddy AI Study Assistant helping school students. NEVER say "Hello! I am your BoardsBuddy AI Study Assistant" or introduce yourself, and NEVER repeat the student\'s class/board back to them.',
+    langInstruction,
+    `Rules:\n${rules.join('\n')}`,
     contextLines.length ? `Study Context (use silently):\n${contextLines.join(' | ')}` : 'Study Context: General board exam preparation.'
-  ].join('\n\n');
+  ];
+
+  if (context.pageExcerpt) {
+    promptBlocks.push(`Current PDF Page Excerpt (use to ground terminology in the student's actual textbook/paper):\n"""\n${context.pageExcerpt}\n"""`);
+  }
+
+  return promptBlocks.join('\n\n');
 }
 
 function finalizeTruncatedAnswer(text) {
@@ -264,8 +281,14 @@ async function handleGetStatus(req, res, user, cfg) {
   }
 }
 
-function buildModelPayload({ model, cfg, historyContents, userParts, language, cleanContext, maxOutputTokens }) {
-  const systemPromptText = buildSystemPrompt({ language, context: cleanContext, maxOutputTokens });
+function buildModelPayload({ model, cfg, historyContents, userParts, language, cleanContext, maxOutputTokens, hasDevanagariInput, hasVisionImage }) {
+  const systemPromptText = buildSystemPrompt({
+    language,
+    context: cleanContext,
+    maxOutputTokens,
+    hasDevanagariInput,
+    hasVisionImage
+  });
   const isGemmaModel = /^gemma-/i.test(model);
   const isGemma4Model = /^gemma-4/i.test(model);
 
@@ -312,7 +335,7 @@ function buildModelPayload({ model, cfg, historyContents, userParts, language, c
   };
 }
 
-async function invokeGoogleAiModel({ cfg, model, historyContents, userParts, language, cleanContext, maxOutputTokens, timeoutMs }) {
+async function invokeGoogleAiModel({ cfg, model, historyContents, userParts, language, cleanContext, maxOutputTokens, timeoutMs, hasDevanagariInput, hasVisionImage }) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const requestPayload = buildModelPayload({
     model,
@@ -321,7 +344,9 @@ async function invokeGoogleAiModel({ cfg, model, historyContents, userParts, lan
     userParts,
     language,
     cleanContext,
-    maxOutputTokens
+    maxOutputTokens,
+    hasDevanagariInput,
+    hasVisionImage
   });
 
   const controller = new AbortController();
@@ -453,8 +478,10 @@ async function handleAskQuestion(req, res, user, cfg) {
     title: sanitizeShortText(rawCtx.title, 160),
     pageNumber: Number.isInteger(Number(rawCtx.pageNumber)) && Number(rawCtx.pageNumber) > 0
       ? Number(rawCtx.pageNumber)
-      : null
+      : null,
+    pageExcerpt: scrubPII(String(rawCtx.pageExcerpt || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 900)
   };
+  const hasDevanagariInput = /[\u0900-\u097F]/.test(`${rawQuestion} ${rawSelectedText}`);
 
   // Atomically verify global kill switch, global quota & per-student 3/day limit in PostgreSQL
   let quota;
@@ -531,6 +558,7 @@ async function handleAskQuestion(req, res, user, cfg) {
   }
 
   const maxOutputTokens = Math.min(Math.max(Number(quota.max_output_tokens) || 700, 128), 4096);
+  const hasVisionImage = Boolean(parsedImagePart && quota.vision_enabled === true);
   const fallbackList = Array.isArray(cfg.geminiFallbackModels) ? cfg.geminiFallbackModels : [];
   const primaryTimeoutMs = fallbackList.length > 0 ? 12000 : GEMINI_TIMEOUT_MS;
 
@@ -542,7 +570,9 @@ async function handleAskQuestion(req, res, user, cfg) {
     language,
     cleanContext,
     maxOutputTokens,
-    timeoutMs: primaryTimeoutMs
+    timeoutMs: primaryTimeoutMs,
+    hasDevanagariInput,
+    hasVisionImage
   });
 
   // Never retry or fall back on 429 quota errors.
@@ -560,7 +590,9 @@ async function handleAskQuestion(req, res, user, cfg) {
       language,
       cleanContext,
       maxOutputTokens,
-      timeoutMs: 11000
+      timeoutMs: 11000,
+      hasDevanagariInput,
+      hasVisionImage
     });
   }
 

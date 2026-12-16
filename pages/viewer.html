@@ -266,6 +266,11 @@
 
       <div id="bb-ai-context-bar" class="bb-ai-context-bar">
         <span id="bb-ai-study-context-pill" class="bb-ai-context-pill">Ready to assist</span>
+        <select id="bb-ai-ocr-lang" class="bb-ai-ocr-lang" aria-label="Scan OCR script language" title="Choose script for scanning PDF questions">
+          <option value="eng">Scan: English</option>
+          <option value="hin">Scan: हिन्दी</option>
+          <option value="mar">Scan: मराठी</option>
+        </select>
       </div>
 
       <div id="bb-ai-auth-banner" class="bb-ai-status-banner hidden" role="status">
@@ -290,7 +295,7 @@
           <div id="bb-ai-vision-opt-row" class="bb-ai-vision-opt-row hidden">
             <label style="display:flex;align-items:center;gap:0.4rem;font-size:0.75rem;cursor:pointer;">
               <input type="checkbox" id="bb-ai-vision-checkbox">
-              <span>Include diagram image with AI query</span>
+              <span>Include scanned image (Diagrams, Crosswords, Hindi/Marathi)</span>
             </label>
           </div>
           <div class="bb-ai-selected-footer">
@@ -356,7 +361,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous"></script>
   <script defer src="../js/mathjax-config.js?v=20261219"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js" integrity="sha384-AHAnt9ZhGeHIrydA1Kp1L7FN+2UosbF7RQg6C+9Is/a7kDpQ1684C2iH2VWil6r4" crossorigin="anonymous"></script>
-  <script defer src="../js/utils/ai-assistant.js?v=20261219"></script>
-  <script defer src="../js/pages/viewer.js?v=20261219"></script>
+  <script defer src="../js/utils/ai-assistant.js?v=20261220"></script>
+  <script defer src="../js/pages/viewer.js?v=20261220"></script>
 </body>
 </html>

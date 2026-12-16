@@ -12,7 +12,11 @@ const AiAssistant = (function () {
 
   const TESSERACT_WORKER_PATH = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js';
   const TESSERACT_CORE_PATH = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1';
-  const TESSERACT_LANG_PATH = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int';
+  const TESSERACT_LANG_PATHS = {
+    eng: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int',
+    hin: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/hin@1.0.0/4.0.0_best_int',
+    mar: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/mar@1.0.0/4.0.0_best_int'
+  };
 
   let contextProvider = () => ({});
   let scanTriggerHandler = null;
@@ -20,11 +24,13 @@ const AiAssistant = (function () {
   let isSending = false;
   let isScanningOcr = false;
   let language = 'english';
+  let ocrLang = 'eng';
+  let ocrLangUserSelected = false;
   let selectedPdfText = '';
   let scannedImageDataUrl = '';
   let maxInputWords = 300;
   let chatHistory = [];
-  let ocrWorkerPromise = null;
+  const ocrWorkers = new Map();
 
   let quotaState = {
     authenticated: false,
@@ -57,6 +63,7 @@ const AiAssistant = (function () {
     els.langBtn = document.getElementById('bb-ai-lang-toggle');
     els.quotaPill = document.getElementById('bb-ai-quota-pill');
     els.contextPill = document.getElementById('bb-ai-study-context-pill');
+    els.ocrLangSelect = document.getElementById('bb-ai-ocr-lang');
     els.authBanner = document.getElementById('bb-ai-auth-banner');
     els.authLoginLink = document.getElementById('bb-ai-auth-login-link');
     els.limitBanner = document.getElementById('bb-ai-limit-banner');
@@ -392,7 +399,8 @@ const AiAssistant = (function () {
           const allowVisionToggle = Boolean(scannedImageDataUrl && quotaState.vision_enabled);
           els.visionOptRow.classList.toggle('hidden', !allowVisionToggle);
           if (els.visionOptCheckbox) {
-            els.visionOptCheckbox.checked = allowVisionToggle && cleaned.length < 15;
+            // Scanned region boxes include diagrams, crosswords, and Hindi/Marathi layouts — attach image automatically when Vision is enabled
+            els.visionOptCheckbox.checked = allowVisionToggle;
           }
         }
 
@@ -420,9 +428,22 @@ const AiAssistant = (function () {
     updateWordCount();
   }
 
+  function detectOcrLangFromContext(ctx) {
+    const label = `${ctx?.subject || ''} ${ctx?.title || ''} ${ctx?.chapter || ''}`.toLowerCase();
+    if (/\bmarathi\b|मराठी/.test(label)) return 'mar';
+    if (/\bhindi\b|हिन्दी|हिंदी|\bsanskrit\b/.test(label)) return 'hin';
+    return 'eng';
+  }
+
   function refreshStudyContextPill() {
-    if (!els.contextPill) return;
     const ctx = contextProvider() || {};
+    if (!ocrLangUserSelected) {
+      ocrLang = detectOcrLangFromContext(ctx);
+      if (els.ocrLangSelect && els.ocrLangSelect.value !== ocrLang) {
+        els.ocrLangSelect.value = ocrLang;
+      }
+    }
+    if (!els.contextPill) return;
     const parts = [];
     if (ctx.subject) parts.push(ctx.subject);
     if (ctx.className) parts.push(ctx.className);
@@ -705,15 +726,16 @@ const AiAssistant = (function () {
       .trim();
   }
 
-  async function getOcrWorker(onProgress) {
+  async function getOcrWorker(langCode, onProgress) {
     if (!window.Tesseract || typeof window.Tesseract.createWorker !== 'function') {
       throw new Error('Offline OCR engine is still loading. Please try again in a few seconds.');
     }
-    if (!ocrWorkerPromise) {
-      ocrWorkerPromise = window.Tesseract.createWorker('eng', 1, {
+    const safeLang = TESSERACT_LANG_PATHS[langCode] ? langCode : 'eng';
+    if (!ocrWorkers.has(safeLang)) {
+      const workerPromise = window.Tesseract.createWorker(safeLang, 1, {
         workerPath: TESSERACT_WORKER_PATH,
         corePath: TESSERACT_CORE_PATH,
-        langPath: TESSERACT_LANG_PATH,
+        langPath: TESSERACT_LANG_PATHS[safeLang],
         logger: (m) => {
           if (typeof onProgress === 'function' && m?.status) {
             const pct = typeof m.progress === 'number' ? Math.round(m.progress * 100) : null;
@@ -732,17 +754,20 @@ const AiAssistant = (function () {
         }
         return worker;
       }).catch(err => {
-        ocrWorkerPromise = null;
+        ocrWorkers.delete(safeLang);
         throw err;
       });
+      ocrWorkers.set(safeLang, workerPromise);
     }
-    return ocrWorkerPromise;
+    return ocrWorkers.get(safeLang);
   }
 
   async function handleScannedRegion({ ocrImageSource, previewDataUrl, exactPdfText } = {}) {
     if (!previewDataUrl && !ocrImageSource && !exactPdfText) return;
 
     openPanel({ captureSelection: false });
+    const ctx = contextProvider() || {};
+    const activeOcrLang = els.ocrLangSelect?.value || ocrLang || detectOcrLangFromContext(ctx);
 
     const preExtracted = cleanOcrText(exactPdfText || '');
     if (preExtracted && preExtracted.length >= 10) {
@@ -752,13 +777,21 @@ const AiAssistant = (function () {
       }
       setSelectedContext(preExtracted, {
         imageDataUrl: previewDataUrl || '',
-        title: 'Scanned Question Text (Exact PDF — Editable)'
+        title: quotaState.vision_enabled
+          ? 'Scanned Question + Image Crop (Ready)'
+          : 'Scanned Question Text (Exact PDF — Editable)'
       });
       if (els.input && !els.input.value.trim()) {
         els.input.value = 'Solve this scanned question step by step.';
       }
       updateWordCount();
-      window.UI?.showToast?.('Exact question extracted from PDF! Review if needed and click "Find Answer".', 'success', 2800);
+      window.UI?.showToast?.(
+        quotaState.vision_enabled
+          ? 'Question & image crop ready! Click "Find Answer".'
+          : 'Question text extracted! Review if needed and click "Find Answer".',
+        'success',
+        2800
+      );
       return;
     }
 
@@ -768,13 +801,14 @@ const AiAssistant = (function () {
       title: 'Scanned Question Region'
     });
     if (els.ocrProgress) {
-      els.ocrProgress.textContent = 'Scanning text locally (₹0 offline OCR)...';
+      const langName = activeOcrLang === 'hin' ? 'Hindi' : (activeOcrLang === 'mar' ? 'Marathi' : 'English');
+      els.ocrProgress.textContent = `Scanning ${langName} text locally (₹0 offline OCR)...`;
       els.ocrProgress.classList.remove('hidden');
     }
     updateWordCount();
 
     try {
-      const worker = await getOcrWorker((status, pct) => {
+      const worker = await getOcrWorker(activeOcrLang, (status, pct) => {
         if (els.ocrProgress) {
           els.ocrProgress.textContent = pct !== null
             ? `Scanning question (${pct}%)...`
@@ -893,7 +927,8 @@ const AiAssistant = (function () {
         subject: ctx.subject || '',
         chapter: ctx.chapter || '',
         title: ctx.title || '',
-        pageNumber: ctx.pageNumber || null
+        pageNumber: ctx.pageNumber || null,
+        pageExcerpt: String(ctx.pageExcerpt || '').slice(0, 900)
       },
       history: chatHistory.slice(-4)
     };
@@ -1121,6 +1156,11 @@ const AiAssistant = (function () {
       els.langBtn.textContent = language === 'hinglish' ? 'Hinglish' : 'English';
       els.langBtn.classList.toggle('active-hinglish', language === 'hinglish');
       window.UI?.showToast?.(`AI responses switched to ${language === 'hinglish' ? 'Hinglish' : 'English'}.`, 'info', 1800);
+    });
+
+    els.ocrLangSelect?.addEventListener('change', () => {
+      ocrLang = els.ocrLangSelect.value || 'eng';
+      ocrLangUserSelected = true;
     });
 
     els.input?.addEventListener('input', updateWordCount);

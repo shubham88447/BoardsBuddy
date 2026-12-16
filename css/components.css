@@ -2659,16 +2659,39 @@ body.bb-ai-resizing {
 }
 
 .bb-ai-context-bar {
-  padding: 0.5rem 0.9rem;
+  padding: 0.45rem 0.9rem;
   background: var(--bg-surface-muted, #f1f5f9);
   border-bottom: 1px solid var(--border-subtle, #e2e8f0);
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .bb-ai-context-pill {
   display: block;
   font-size: 0.75rem;
   font-weight: 600;
+  color: var(--text-secondary, #475569);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+.bb-ai-ocr-lang {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.2rem 0.45rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-default, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-primary, #0f172a);
+  cursor: pointer;
+}
   color: #173B78;
   white-space: nowrap;
   overflow: hidden;
