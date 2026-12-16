@@ -2440,6 +2440,126 @@ const Admin = (function () {
         if (saveBtn) saveBtn.disabled = false;
       }
     });
+
+    document.getElementById('admin-sync-textbooks-btn')?.addEventListener('click', () => syncTextbooksToAiKnowledge(false));
+    document.getElementById('admin-resync-all-textbooks-btn')?.addEventListener('click', () => syncTextbooksToAiKnowledge(true));
+  }
+
+  async function extractTextbookPdfPages(resource) {
+    if (!window.pdfjsLib) {
+      throw new Error('PDF.js library is still loading. Please try again in a moment.');
+    }
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+
+    const pdfSource = await StorageService.getPdfSource(resource);
+    let docParams;
+    if (pdfSource && pdfSource.data instanceof Uint8Array) {
+      docParams = { data: pdfSource.data };
+    } else if (pdfSource && typeof pdfSource.url === 'string' && pdfSource.url) {
+      docParams = { url: pdfSource.url };
+    } else if (typeof pdfSource === 'string' && pdfSource) {
+      docParams = { url: pdfSource };
+    } else {
+      throw new Error('No accessible PDF source found.');
+    }
+
+    const loadingTask = window.pdfjsLib.getDocument(docParams);
+    const pdfDoc = await loadingTask.promise;
+    const totalPages = Math.min(pdfDoc.numPages || 0, 80);
+    const pages = [];
+
+    for (let p = 1; p <= totalPages; p++) {
+      const page = await pdfDoc.getPage(p);
+      const tc = await page.getTextContent();
+      const text = (tc.items || [])
+        .map(item => item?.str || '')
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 3500);
+
+      if (text.length >= 15) {
+        pages.push({ p, text });
+      }
+    }
+    return pages;
+  }
+
+  async function syncTextbooksToAiKnowledge(forceAll = false) {
+    const syncBtn = document.getElementById('admin-sync-textbooks-btn');
+    const resyncBtn = document.getElementById('admin-resync-all-textbooks-btn');
+    const progressEl = document.getElementById('admin-sync-textbooks-progress');
+    if (syncBtn) syncBtn.disabled = true;
+    if (resyncBtn) resyncBtn.disabled = true;
+    if (progressEl) {
+      progressEl.style.display = 'block';
+      progressEl.textContent = 'Checking published textbook chapters...';
+    }
+
+    try {
+      const status = await DbService.getTextbookIndexStatus();
+      if (status._schemaMissing) {
+        throw new Error('Run migration 20261216010000_textbook_knowledge_grounding.sql in Supabase SQL Editor first.');
+      }
+
+      const queue = forceAll
+        ? status.textbooks
+        : status.textbooks.filter(tb => !status.indexedIds.has(tb.id));
+
+      if (queue.length === 0) {
+        if (progressEl) progressEl.textContent = 'All published textbooks are already indexed for AI grounding.';
+        UI.showToast('All textbook chapters are already up to date.', 'success');
+        return;
+      }
+
+      let synced = 0;
+      let failed = 0;
+      let scannedOnly = 0;
+      for (let i = 0; i < queue.length; i++) {
+        const res = queue[i];
+        const label = res.chapters?.title || res.title || `Textbook ${i + 1}`;
+        if (progressEl) {
+          progressEl.textContent = `Indexing (${i + 1}/${queue.length}): ${label}...`;
+        }
+        try {
+          const pagesJson = await extractTextbookPdfPages(res);
+          if (!pagesJson || pagesJson.length === 0) {
+            scannedOnly++;
+            continue;
+          }
+          await DbService.saveTextbookExtract({
+            resourceId: res.id,
+            boardId: res.board_id,
+            classId: res.class_id,
+            subjectId: res.subject_id,
+            chapterId: res.chapter_id,
+            chapterTitle: res.chapters ? `Ch ${res.chapters.chapter_number}: ${res.chapters.title}` : (res.title || null),
+            subjectName: res.subjects?.name || null,
+            pagesJson
+          });
+          synced++;
+        } catch (itemErr) {
+          console.warn(`Textbook index skipped (${label}):`, itemErr);
+          failed++;
+        }
+      }
+
+      if (progressEl) {
+        const extra = [
+          scannedOnly ? `${scannedOnly} image-only PDF(s)` : '',
+          failed ? `${failed} failed` : ''
+        ].filter(Boolean).join(', ');
+        progressEl.textContent = `Completed: ${synced} chapter(s) indexed${extra ? ` (${extra})` : ''}.`;
+      }
+      UI.showToast(`Indexed ${synced} official textbook chapter(s) for AI grounding!`, 'success');
+      await loadAiUsageDashboard();
+    } catch (err) {
+      if (progressEl) progressEl.textContent = 'Sync failed: ' + (err.message || 'Unknown error');
+      UI.showToast(err.message || 'Failed to index textbooks.', 'error');
+    } finally {
+      if (syncBtn) syncBtn.disabled = false;
+      if (resyncBtn) resyncBtn.disabled = false;
+    }
   }
 
   /* ==========================================================================
@@ -2527,6 +2647,17 @@ const Admin = (function () {
             </tr>
           `).join('');
         }
+      }
+
+      const tbStatusEl = document.getElementById('admin-textbook-index-status');
+      if (tbStatusEl && typeof DbService.getTextbookIndexStatus === 'function') {
+        DbService.getTextbookIndexStatus().then(tbStat => {
+          if (tbStat._schemaMissing) {
+            tbStatusEl.textContent = 'Run migration 20261216010000_textbook_knowledge_grounding.sql in Supabase SQL Editor to enable textbook chapter indexing.';
+          } else {
+            tbStatusEl.textContent = `${tbStat.totalIndexed} of ${tbStat.totalTextbooks} published textbook chapter PDFs indexed for strict AI textbook answers.`;
+          }
+        }).catch(() => {});
       }
     } catch (err) {
       if (historyTbody) {

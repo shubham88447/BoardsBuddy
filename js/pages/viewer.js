@@ -55,9 +55,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   let isScanMode = false;
   let activeStudyContext = {
     board: '',
+    boardId: '',
     className: '',
+    classId: '',
     subject: '',
+    subjectId: '',
     chapter: '',
+    chapterId: '',
     title: ''
   };
 
@@ -1387,9 +1391,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       activeStudyContext = {
         board: currentResource.boards?.name || currentResource.boards?.code || selectionCtx?.boardName || '',
+        boardId: currentResource.board_id || selectionCtx?.boardId || '',
         className: selectionCtx?.className || '',
+        classId: currentResource.class_id || selectionCtx?.classId || '',
         subject: currentSubject?.name || '',
+        subjectId: currentSubject?.id || currentResource.subject_id || '',
         chapter: currentChapter ? `Ch ${currentChapter.chapter_number}: ${currentChapter.title}` : '',
+        chapterId: currentChapter?.id || currentResource.chapter_id || '',
         title: currentResource.title || ''
       };
       window.AiAssistant?.refreshStudyContextPill?.();
@@ -1442,9 +1450,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else if (currentChapter) {
       activeStudyContext = {
         board: selectionCtx?.boardName || '',
+        boardId: selectionCtx?.boardId || '',
         className: selectionCtx?.className || '',
+        classId: selectionCtx?.classId || '',
         subject: currentSubject?.name || '',
+        subjectId: currentSubject?.id || '',
         chapter: `Ch ${currentChapter.chapter_number}: ${currentChapter.title}`,
+        chapterId: currentChapter.id || '',
         title: `${currentChapter.title} (${contentType.replaceAll('_', ' ')})`
       };
       window.AiAssistant?.refreshStudyContextPill?.();

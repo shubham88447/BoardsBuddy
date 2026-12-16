@@ -2422,6 +2422,71 @@ const DbService = (function () {
     return merged;
   }
 
+  async function getTextbookIndexStatus() {
+    const textbooks = (await getResources({ type: 'textbook', publishedOnly: true })) || [];
+    if (bridge.isLive()) {
+      const { data, error } = await bridge.client
+        .from('textbook_chapter_extracts')
+        .select('resource_id, total_pages, extracted_chars, updated_at');
+
+      if (error) {
+        const msg = String(error.message || '').toLowerCase();
+        if (error.code === '42P01' || msg.includes('textbook_chapter_extracts')) {
+          return { _schemaMissing: true, textbooks, indexedIds: new Set(), totalIndexed: 0, totalTextbooks: textbooks.length };
+        }
+        throw error;
+      }
+
+      const rows = data || [];
+      return {
+        _schemaMissing: false,
+        textbooks,
+        indexedRows: rows,
+        indexedIds: new Set(rows.map(r => r.resource_id)),
+        totalIndexed: rows.length,
+        totalTextbooks: textbooks.length
+      };
+    }
+
+    return {
+      _schemaMissing: false,
+      textbooks,
+      indexedRows: [],
+      indexedIds: new Set(),
+      totalIndexed: 0,
+      totalTextbooks: textbooks.length
+    };
+  }
+
+  async function saveTextbookExtract(extractData) {
+    const pages = Array.isArray(extractData?.pagesJson) ? extractData.pagesJson : [];
+    const totalChars = pages.reduce((acc, p) => acc + String(p?.text || '').length, 0);
+    const payload = {
+      resource_id: extractData.resourceId,
+      board_id: extractData.boardId || null,
+      class_id: extractData.classId || null,
+      subject_id: extractData.subjectId || null,
+      chapter_id: extractData.chapterId || null,
+      chapter_title: extractData.chapterTitle || null,
+      subject_name: extractData.subjectName || null,
+      pages_json: pages,
+      total_pages: pages.length,
+      extracted_chars: totalChars,
+      updated_at: new Date().toISOString()
+    };
+
+    if (bridge.isLive()) {
+      const { data, error } = await bridge.client
+        .from('textbook_chapter_extracts')
+        .upsert(payload, { onConflict: 'resource_id' })
+        .select('id, resource_id, total_pages, extracted_chars')
+        .single();
+      if (error) throw error;
+      return data;
+    }
+    return payload;
+  }
+
   return {
     getBoards,
     getClasses,
@@ -2484,7 +2549,9 @@ const DbService = (function () {
     toggleStudyTabVisibility: withCatalogInvalidation(toggleStudyTabVisibility),
     deleteStudyTab: withCatalogInvalidation(deleteStudyTab),
     getAdminAiUsageSummary,
-    saveAdminAiSettings
+    saveAdminAiSettings,
+    getTextbookIndexStatus,
+    saveTextbookExtract
   };
 })();
 

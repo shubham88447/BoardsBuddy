@@ -923,9 +923,13 @@ const AiAssistant = (function () {
       language,
       context: {
         board: ctx.board || '',
+        boardId: ctx.boardId || '',
         className: ctx.className || '',
+        classId: ctx.classId || '',
         subject: ctx.subject || '',
+        subjectId: ctx.subjectId || '',
         chapter: ctx.chapter || '',
+        chapterId: ctx.chapterId || '',
         title: ctx.title || '',
         pageNumber: ctx.pageNumber || null,
         pageExcerpt: String(ctx.pageExcerpt || '').slice(0, 900)

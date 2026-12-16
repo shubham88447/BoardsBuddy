@@ -156,14 +156,105 @@ async function callSupabaseRpc(fnName, params, cfg, userJwt = null) {
   return data;
 }
 
-function buildSystemPrompt({ language, context, maxOutputTokens, hasDevanagariInput, hasVisionImage }) {
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'this', 'that', 'from', 'into', 'what', 'which', 'how',
+  'explain', 'solve', 'step', 'following', 'answer', 'question', 'textbook', 'page',
+  'chapter', 'board', 'class', 'marks', 'march', 'july', 'june', 'write', 'give', 'find'
+]);
+
+function extractSearchTerms(text) {
+  return Array.from(new Set(
+    String(text || '')
+      .toLowerCase()
+      .split(/[^a-z0-9\u0900-\u097F]+/i)
+      .filter(w => w && w.length >= 2 && !STOP_WORDS.has(w))
+  )).slice(0, 24);
+}
+
+async function fetchRelevantTextbookExcerpts({ cfg, chapterId, subjectId, queryText }) {
+  const isUuid = (v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || '').trim());
+  const cleanChapterId = isUuid(chapterId) ? String(chapterId).trim() : '';
+  const cleanSubjectId = isUuid(subjectId) ? String(subjectId).trim() : '';
+  if (!cleanChapterId && !cleanSubjectId) return '';
+
+  const buildHeaders = () => {
+    const h = {
+      apikey: cfg.serviceRoleKey,
+      Accept: 'application/json'
+    };
+    if (!cfg.serviceRoleKey.startsWith('sb_secret_')) {
+      h.Authorization = `Bearer ${cfg.serviceRoleKey}`;
+    }
+    return h;
+  };
+
+  async function queryTable(filterParam, limit = 3) {
+    const url = `${cfg.supabaseUrl}/rest/v1/textbook_chapter_extracts?select=chapter_title,subject_name,pages_json&${filterParam}&limit=${limit}`;
+    const resp = await fetch(url, { method: 'GET', headers: buildHeaders() });
+    if (!resp.ok) return [];
+    const data = await resp.json().catch(() => []);
+    return Array.isArray(data) ? data : [];
+  }
+
+  let rows = [];
+  try {
+    if (cleanChapterId) {
+      rows = await queryTable(`chapter_id=eq.${encodeURIComponent(cleanChapterId)}`, 3);
+    }
+    if (rows.length === 0 && cleanSubjectId) {
+      rows = await queryTable(`subject_id=eq.${encodeURIComponent(cleanSubjectId)}`, 5);
+    }
+  } catch {
+    return '';
+  }
+
+  if (!rows.length) return '';
+
+  const terms = extractSearchTerms(queryText);
+  const candidates = [];
+
+  for (const row of rows) {
+    const pages = Array.isArray(row.pages_json) ? row.pages_json : [];
+    const label = row.chapter_title || row.subject_name || 'Official Textbook';
+    for (const pg of pages) {
+      const txt = scrubPII(String(pg?.text || '').replace(/\s+/g, ' ').trim());
+      if (!txt) continue;
+      const lower = txt.toLowerCase();
+      let score = 0;
+      for (const term of terms) {
+        if (lower.includes(term)) {
+          score += term.length >= 5 ? 3 : 1;
+        }
+      }
+      if (/exercise|questions|crossword|activity|define|summary/i.test(lower)) {
+        score += 1;
+      }
+      candidates.push({ label, p: pg.p || 1, text: txt, score });
+    }
+  }
+
+  if (!candidates.length) return '';
+  candidates.sort((a, b) => b.score - a.score || a.p - b.p);
+
+  const selected = [];
+  let budget = 2400;
+  for (const c of candidates.slice(0, 3)) {
+    if (budget <= 120) break;
+    const chunk = c.text.slice(0, Math.min(950, budget));
+    selected.push(`[${c.label}, Page ${c.p}]: ${chunk}`);
+    budget -= chunk.length;
+  }
+  return selected.join('\n\n');
+}
+
+function buildSystemPrompt({ language, context, maxOutputTokens, hasDevanagariInput, hasVisionImage, isVisualPuzzle }) {
   const langInstruction = language === 'hinglish'
     ? 'Respond in clear, friendly Hinglish (natural Hindi in Roman script with accurate English scientific/math terms and formulas).'
     : (hasDevanagariInput
         ? 'The student question is in Hindi or Marathi (Devanagari script). Respond clearly in that same language (Devanagari script) using standard board textbook terminology.'
         : 'Respond in clear, simple, student-friendly English.');
 
-  const targetWords = Math.max(120, Math.round((Number(maxOutputTokens) || 700) * 0.55));
+  const targetWords = Math.max(140, Math.round((Number(maxOutputTokens) || 700) * 0.58));
   const contextLines = [];
   if (context.board) contextLines.push(`Board: ${context.board}`);
   if (context.className) contextLines.push(`Class: ${context.className}`);
@@ -173,17 +264,19 @@ function buildSystemPrompt({ language, context, maxOutputTokens, hasDevanagariIn
   if (context.pageNumber) contextLines.push(`Page: ${context.pageNumber}`);
 
   const rules = [
-    '1. Start DIRECTLY with the answer or Step 1 (keep any opening context to 1–2 short lines maximum, zero filler or boilerplate notes).',
-    '2. Align strictly with the student\'s Board & Class textbook syllabus (e.g. Balbharati SSC / NCERT), textbook definitions, and board-exam marking scheme (clear point-wise steps for 2–4 mark questions). Avoid off-syllabus college-level methods.',
+    '1. Start DIRECTLY with the answer or Step 1 (zero greeting, zero filler).',
+    '2. STRICT OFFICIAL TEXTBOOK GROUNDING: Base answers strictly on the student\'s Board & Class official textbook (e.g. Maharashtra SSC Balbharati / NCERT) and board-exam marking scheme. Prefer the EXACT textbook wording, terms, examples, and exercise answers found in Official Textbook Excerpts below over outside synonyms or off-syllabus methods.',
     '3. For math/science numericals and formulas: show concise step-by-step calculations, ALWAYS wrap formulas in $...$ or $$...$$ (never in backticks), and keep exact units. Inside $...$/$$...$$ NEVER write ₹, ¥, or \\₹ — write \\text{Rs. } instead (or write ₹ outside $...$). Treat OCR ¥ in Indian board problems as ₹.',
     '4. Format cleanly: each bullet (- ) on its own line, minimal headings, Markdown tables with each row on its own line.',
-    `5. Complete your full answer and final conclusion cleanly within ~${targetWords} words so you NEVER stop mid-sentence. Prioritize the direct solution/answer over optional checklists.`,
-    '6. NEVER invent textbook page numbers or quotes. If OCR text or a diagram is genuinely blurry/missing values, state what is unclear in 1 line before solving.'
+    `5. Complete your full answer cleanly within ~${targetWords} words so you NEVER stop mid-sentence.`,
+    '6. NEVER invent textbook page numbers or quotes. If OCR text or a diagram is genuinely blurry/missing values, state what is unclear in 1 line.'
   ];
 
   if (hasVisionImage) {
     rules.push(
-      '7. Visual image attached (crossword / diagram / table / regional question): inspect every box, label, blank square, arrow, and Devanagari word in the image carefully BEFORE answering. For crosswords, count the exact boxes in each numbered row/column and verify the exact intersecting letter from given words so every answer word fits both the clue and the exact box grid.'
+      isVisualPuzzle
+        ? '7. CROSSWORD / PUZZLE / TABLE IMAGE CHECK (MANDATORY): Before writing any final summary table, carefully read the grid image and print ONE short Grid Check bullet per clue showing `[No. Direction]: [exact total boxes in row/col] boxes, intersecting letter "[X]" at position [k] -> [WORD]` (for example, verify total letter count == box count and letter at position k matches the crossing letter). NEVER guess words whose letter count or crossing letter does not fit the drawn boxes.'
+        : '7. Visual image attached (diagram / table / regional scan): inspect every box, label, arrow, and Devanagari word in the image carefully before answering.'
     );
   }
 
@@ -194,8 +287,12 @@ function buildSystemPrompt({ language, context, maxOutputTokens, hasDevanagariIn
     contextLines.length ? `Study Context (use silently):\n${contextLines.join(' | ')}` : 'Study Context: General board exam preparation.'
   ];
 
+  if (context.officialTextbookExcerpt) {
+    promptBlocks.push(`Official Board Textbook Excerpt (PRIMARY AUTHORITATIVE SOURCE — use exact textbook concepts & activity terms):\n"""\n${context.officialTextbookExcerpt}\n"""`);
+  }
+
   if (context.pageExcerpt) {
-    promptBlocks.push(`Current PDF Page Excerpt (use to ground terminology in the student's actual textbook/paper):\n"""\n${context.pageExcerpt}\n"""`);
+    promptBlocks.push(`Current PDF Page Excerpt:\n"""\n${context.pageExcerpt}\n"""`);
   }
 
   return promptBlocks.join('\n\n');
@@ -281,26 +378,26 @@ async function handleGetStatus(req, res, user, cfg) {
   }
 }
 
-function buildModelPayload({ model, cfg, historyContents, userParts, language, cleanContext, maxOutputTokens, hasDevanagariInput, hasVisionImage }) {
+function buildModelPayload({ model, cfg, historyContents, userParts, language, cleanContext, maxOutputTokens, hasDevanagariInput, hasVisionImage, isVisualPuzzle }) {
   const systemPromptText = buildSystemPrompt({
     language,
     context: cleanContext,
     maxOutputTokens,
     hasDevanagariInput,
-    hasVisionImage
+    hasVisionImage,
+    isVisualPuzzle
   });
   const isGemmaModel = /^gemma-/i.test(model);
   const isGemma4Model = /^gemma-4/i.test(model);
 
   const generationConfig = {
-    temperature: 0.35,
+    temperature: isVisualPuzzle ? 0.15 : 0.35,
     maxOutputTokens
   };
   if (isGemma4Model) {
-    // Gemma 4 defaults to heavy chain-of-thought reasoning which causes 20-40s latency and timeouts.
-    // MINIMAL keeps responses fast (~2-5s) and preserves 16K TPM free-tier headroom.
+    // Use MINIMAL for snappy text replies; step up to HIGH only on attached images if user/env permits or visual puzzles
     generationConfig.thinkingConfig = {
-      thinkingLevel: cfg.gemmaThinkingLevel
+      thinkingLevel: hasVisionImage && isVisualPuzzle ? 'HIGH' : cfg.gemmaThinkingLevel
     };
   }
 
@@ -335,7 +432,7 @@ function buildModelPayload({ model, cfg, historyContents, userParts, language, c
   };
 }
 
-async function invokeGoogleAiModel({ cfg, model, historyContents, userParts, language, cleanContext, maxOutputTokens, timeoutMs, hasDevanagariInput, hasVisionImage }) {
+async function invokeGoogleAiModel({ cfg, model, historyContents, userParts, language, cleanContext, maxOutputTokens, timeoutMs, hasDevanagariInput, hasVisionImage, isVisualPuzzle }) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const requestPayload = buildModelPayload({
     model,
@@ -346,7 +443,8 @@ async function invokeGoogleAiModel({ cfg, model, historyContents, userParts, lan
     cleanContext,
     maxOutputTokens,
     hasDevanagariInput,
-    hasVisionImage
+    hasVisionImage,
+    isVisualPuzzle
   });
 
   const controller = new AbortController();
@@ -470,18 +568,29 @@ async function handleAskQuestion(req, res, user, cfg) {
 
   const language = body.language === 'hinglish' ? 'hinglish' : 'english';
   const rawCtx = body.context && typeof body.context === 'object' ? body.context : {};
+  const sanitizeUuid = (v) => {
+    const s = String(v || '').trim();
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s) ? s : '';
+  };
   const cleanContext = {
     board: sanitizeShortText(rawCtx.board, 100),
+    boardId: sanitizeUuid(rawCtx.boardId),
     className: sanitizeShortText(rawCtx.className, 80),
+    classId: sanitizeUuid(rawCtx.classId),
     subject: sanitizeShortText(rawCtx.subject, 100),
+    subjectId: sanitizeUuid(rawCtx.subjectId),
     chapter: sanitizeShortText(rawCtx.chapter, 140),
+    chapterId: sanitizeUuid(rawCtx.chapterId),
     title: sanitizeShortText(rawCtx.title, 160),
     pageNumber: Number.isInteger(Number(rawCtx.pageNumber)) && Number(rawCtx.pageNumber) > 0
       ? Number(rawCtx.pageNumber)
       : null,
-    pageExcerpt: scrubPII(String(rawCtx.pageExcerpt || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 900)
+    pageExcerpt: scrubPII(String(rawCtx.pageExcerpt || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 900),
+    officialTextbookExcerpt: ''
   };
-  const hasDevanagariInput = /[\u0900-\u097F]/.test(`${rawQuestion} ${rawSelectedText}`);
+  const combinedInputText = `${rawQuestion} ${rawSelectedText}`;
+  const hasDevanagariInput = /[\u0900-\u097F]/.test(combinedInputText);
+  const isVisualPuzzle = /\b(crossword|puzzle|grid|across|down|match|complete the|flow\s*chart|diagram)\b/i.test(combinedInputText);
 
   // Atomically verify global kill switch, global quota & per-student 3/day limit in PostgreSQL
   let quota;
@@ -557,10 +666,18 @@ async function handleAskQuestion(req, res, user, cfg) {
     userParts.push(parsedImagePart);
   }
 
+  // Ground answer in indexed Official Textbook chapter PDF if available (fast REST query)
+  cleanContext.officialTextbookExcerpt = await fetchRelevantTextbookExcerpts({
+    cfg,
+    chapterId: cleanContext.chapterId,
+    subjectId: cleanContext.subjectId,
+    queryText: `${effectiveQuestion} ${rawSelectedText} ${cleanContext.chapter}`
+  }).catch(() => '');
+
   const maxOutputTokens = Math.min(Math.max(Number(quota.max_output_tokens) || 700, 128), 4096);
   const hasVisionImage = Boolean(parsedImagePart && quota.vision_enabled === true);
   const fallbackList = Array.isArray(cfg.geminiFallbackModels) ? cfg.geminiFallbackModels : [];
-  const primaryTimeoutMs = fallbackList.length > 0 ? 12000 : GEMINI_TIMEOUT_MS;
+  const primaryTimeoutMs = fallbackList.length > 0 ? (hasVisionImage && isVisualPuzzle ? 18000 : 12000) : GEMINI_TIMEOUT_MS;
 
   let aiResult = await invokeGoogleAiModel({
     cfg,
@@ -572,7 +689,8 @@ async function handleAskQuestion(req, res, user, cfg) {
     maxOutputTokens,
     timeoutMs: primaryTimeoutMs,
     hasDevanagariInput,
-    hasVisionImage
+    hasVisionImage,
+    isVisualPuzzle
   });
 
   // Never retry or fall back on 429 quota errors.
@@ -592,7 +710,8 @@ async function handleAskQuestion(req, res, user, cfg) {
       maxOutputTokens,
       timeoutMs: 11000,
       hasDevanagariInput,
-      hasVisionImage
+      hasVisionImage,
+      isVisualPuzzle
     });
   }
 

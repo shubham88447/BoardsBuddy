@@ -792,6 +792,22 @@
           </form>
         </div>
 
+        <div class="admin-table-card" style="margin-bottom:1.5rem;padding:1.25rem;">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;">
+            <div>
+              <h2 style="font-size:1.05rem;margin-bottom:0.25rem;">Official Textbook Knowledge Base (Strict Chapter Grounding)</h2>
+              <p id="admin-textbook-index-status" style="font-size:0.85rem;color:var(--text-secondary);margin:0;">
+                Indexes your published Textbook chapter PDFs into Supabase so AI answers match official textbook definitions, diagrams &amp; exercises.
+              </p>
+              <p id="admin-sync-textbooks-progress" style="font-size:0.8rem;color:var(--primary-600);margin-top:0.35rem;display:none;"></p>
+            </div>
+            <div style="display:flex;gap:0.65rem;flex-wrap:wrap;">
+              <button type="button" id="admin-sync-textbooks-btn" class="btn btn-primary btn-sm">Sync Textbooks to AI</button>
+              <button type="button" id="admin-resync-all-textbooks-btn" class="btn btn-secondary btn-sm">Re-Index All</button>
+            </div>
+          </div>
+        </div>
+
         <div class="admin-table-card">
           <div class="admin-table-header">
             <h2>Recent 7-Day Aggregate AI Usage (Zero Chat Content Logged)</h2>
@@ -1501,7 +1517,8 @@
   <script defer src="../js/services/auth.js?v=20261218"></script>
   <script defer src="../js/services/db.js?v=20261218"></script>
   <script defer src="../js/services/storage.js?v=20261218"></script>
-  <script defer src="../js/utils/ui.js?v=20261218"></script>
-  <script defer src="../js/pages/admin.js?v=20261218"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
+  <script defer src="../js/utils/ui.js?v=20261220"></script>
+  <script defer src="../js/pages/admin.js?v=20261220"></script>
 </body>
 </html>
