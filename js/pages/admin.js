@@ -2453,7 +2453,7 @@ const Admin = (function () {
 
     const pdfSource = await StorageService.getPdfSource(resource);
     let docParams;
-    if (pdfSource && pdfSource.data instanceof Uint8Array) {
+    if (pdfSource && (pdfSource.type === 'data' || pdfSource.data instanceof ArrayBuffer || pdfSource.data instanceof Uint8Array)) {
       docParams = { data: pdfSource.data };
     } else if (pdfSource && typeof pdfSource.url === 'string' && pdfSource.url) {
       docParams = { url: pdfSource.url };
@@ -2468,18 +2468,24 @@ const Admin = (function () {
     const totalPages = Math.min(pdfDoc.numPages || 0, 80);
     const pages = [];
 
-    for (let p = 1; p <= totalPages; p++) {
-      const page = await pdfDoc.getPage(p);
-      const tc = await page.getTextContent();
-      const text = (tc.items || [])
-        .map(item => item?.str || '')
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 3500);
+    try {
+      for (let p = 1; p <= totalPages; p++) {
+        const page = await pdfDoc.getPage(p);
+        const tc = await page.getTextContent();
+        const text = (tc.items || [])
+          .map(item => item?.str || '')
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 3500);
 
-      if (text.length >= 15) {
-        pages.push({ p, text });
+        if (text.length >= 15) {
+          pages.push({ p, text });
+        }
+      }
+    } finally {
+      if (typeof pdfDoc.destroy === 'function') {
+        await pdfDoc.destroy().catch(() => {});
       }
     }
     return pages;
@@ -2515,6 +2521,7 @@ const Admin = (function () {
       let synced = 0;
       let failed = 0;
       let scannedOnly = 0;
+      let firstErrorMsg = '';
       for (let i = 0; i < queue.length; i++) {
         const res = queue[i];
         const label = res.chapters?.title || res.title || `Textbook ${i + 1}`;
@@ -2540,6 +2547,7 @@ const Admin = (function () {
           synced++;
         } catch (itemErr) {
           console.warn(`Textbook index skipped (${label}):`, itemErr);
+          if (!firstErrorMsg) firstErrorMsg = itemErr?.message || String(itemErr);
           failed++;
         }
       }
@@ -2547,7 +2555,7 @@ const Admin = (function () {
       if (progressEl) {
         const extra = [
           scannedOnly ? `${scannedOnly} image-only PDF(s)` : '',
-          failed ? `${failed} failed` : ''
+          failed ? `${failed} failed${firstErrorMsg ? ` (${firstErrorMsg})` : ''}` : ''
         ].filter(Boolean).join(', ');
         progressEl.textContent = `Completed: ${synced} chapter(s) indexed${extra ? ` (${extra})` : ''}.`;
       }
