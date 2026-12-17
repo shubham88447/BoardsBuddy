@@ -194,6 +194,7 @@ const UI = (function () {
 
   const FALLBACK_STUDY_TABS = [
     { key: 'textbooks', label: 'TextBooks', iconKey: 'book', targetUrl: 'pages/textbooks.html', requiresAuth: false },
+    { key: 'visual-lab', label: 'Visual Lab', iconKey: 'star', targetUrl: 'pages/visual-lab.html', requiresAuth: false },
     { key: 'notes', label: 'Notes', iconKey: 'notes', targetUrl: 'pages/notes.html', requiresAuth: true },
     { key: 'short-notes', label: 'Short Notes', iconKey: 'bolt', targetUrl: 'pages/short-notes.html', requiresAuth: true },
     { key: 'pyqs', label: 'PYQs', iconKey: 'calendar', targetUrl: 'pages/pyqs.html', requiresAuth: true },
@@ -312,6 +313,7 @@ const UI = (function () {
       // Sync homepage feature cards & footer links matching built-in pages
       const slugToPage = {
         textbooks: 'textbooks.html',
+        'visual-lab': 'visual-lab.html',
         notes: 'notes.html',
         'short-notes': 'short-notes.html',
         pyqs: 'pyqs.html',

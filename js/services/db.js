@@ -2108,6 +2108,7 @@ const DbService = (function () {
      ========================================================================== */
   const DEFAULT_STUDY_TABS = [
     { id: 'tab-textbooks', tab_key: 'textbooks', label: 'TextBooks', icon_key: 'book', resource_type: 'textbook', target_url: 'pages/textbooks.html', is_built_in: true, is_visible: true, requires_auth: false, display_order: 10 },
+    { id: 'tab-visual-lab', tab_key: 'visual-lab', label: 'Visual Lab', icon_key: 'star', resource_type: null, target_url: 'pages/visual-lab.html', is_built_in: true, is_visible: true, requires_auth: false, display_order: 15 },
     { id: 'tab-notes', tab_key: 'notes', label: 'Notes', icon_key: 'notes', resource_type: 'notes', target_url: 'pages/notes.html', is_built_in: true, is_visible: true, requires_auth: true, display_order: 20 },
     { id: 'tab-short-notes', tab_key: 'short-notes', label: 'Short Notes', icon_key: 'bolt', resource_type: 'short_notes', target_url: 'pages/short-notes.html', is_built_in: true, is_visible: true, requires_auth: true, display_order: 30 },
     { id: 'tab-pyqs', tab_key: 'pyqs', label: 'PYQs', icon_key: 'calendar', resource_type: 'pyq', target_url: 'pages/pyqs.html', is_built_in: true, is_visible: true, requires_auth: true, display_order: 40 },

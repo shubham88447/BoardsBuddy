@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#2563eb">
+  <link rel="icon" href="../favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="../favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="../favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
+  <link rel="manifest" href="../manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="BoardsBuddy">
+  <title>Visual Concept Lab — Mind Maps, 2-Min Diagrams &amp; Science Animations | BoardsBuddy</title>
+  <meta name="description" content="Learn board exam Science and Maths visually with chapter mind maps, step-by-step 2-minute diagram drawing guides (Heart, Flower, Ray Diagrams), and interactive Kepler and Newton animations.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://boardsbuddy.vercel.app/visual-lab">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="BoardsBuddy">
+  <meta property="og:title" content="Visual Concept Lab — Mind Maps &amp; 2-Min Diagrams | BoardsBuddy">
+  <meta property="og:description" content="Understand Science &amp; Maths visually in minutes with chapter flowcharts, 2-minute board diagram steps, and live physics animations.">
+  <meta property="og:url" content="https://boardsbuddy.vercel.app/visual-lab">
+  <meta property="og:image" content="https://boardsbuddy.vercel.app/icons/icon-512x512.png">
+  <meta name="twitter:card" content="summary">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <script src="../js/theme-init.js" blocking="render"></script>
+  <link rel="expect" href="#study-nav-placeholder" blocking="render">
+
+  <link rel="stylesheet" href="../css/variables.css">
+  <link rel="stylesheet" href="../css/base.css">
+  <link rel="stylesheet" href="../css/layout.css">
+  <link rel="stylesheet" href="../css/components.css">
+
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
+</head>
+<body>
+
+  <!-- Site Header -->
+  <header class="site-header">
+    <div class="header-container">
+      <a href="../index.html" class="brand-logo">
+        <div class="brand-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+        </div>
+        <span>BoardsBuddy</span>
+      </a>
+
+      <div class="header-center">
+        <button id="header-context-btn" class="context-pill-btn">
+          <span>Maharashtra Board &bull; Class 10</span>
+        </button>
+      </div>
+
+      <div class="header-actions">
+        <button id="global-search-trigger" class="btn-icon-only" title="Search (Ctrl + K)" aria-label="Search">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </button>
+        <button class="btn-icon-only theme-toggle-btn" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <div id="header-user-actions" class="flex items-center gap-2">
+          <a href="auth.html#login" class="btn btn-sm btn-ghost">Login</a>
+          <a href="auth.html#signup" class="btn btn-sm btn-primary">Sign Up</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div id="study-nav-placeholder"></div>
+
+  <main class="main-container">
+    <div class="page-banner" style="padding-bottom: 1.25rem;">
+      <div>
+        <div class="page-banner-title">
+          <span class="badge badge-primary">Picture-First Learning</span>
+          <h1>Visual Concept Lab</h1>
+        </div>
+        <p class="text-secondary" style="margin-top: 0.35rem; margin-bottom: 0;">
+          See chapters at a glance with flowcharts, learn 2-minute diagram drawing steps, and play with live animations.
+        </p>
+      </div>
+    </div>
+
+    <!-- Accessible Single-Row Scrollable Tabs -->
+    <div class="vlab-tablist-wrap">
+      <div class="vlab-tablist" role="tablist" aria-label="Visual learning tools">
+        <button type="button" class="vlab-tab" role="tab" id="vlab-tab-mindmap" aria-selected="true" data-vlab-tab="mindmap">
+          Mind Maps &amp; Flowcharts
+        </button>
+        <button type="button" class="vlab-tab" role="tab" id="vlab-tab-diagrams" aria-selected="false" data-vlab-tab="diagrams">
+          Draw Diagrams in 2 Mins
+        </button>
+        <button type="button" class="vlab-tab" role="tab" id="vlab-tab-animations" aria-selected="false" data-vlab-tab="animations">
+          Animated Concept Labs
+        </button>
+      </div>
+    </div>
+
+    <!-- Tab Panel 1: Chapter Mind Maps & Flowcharts -->
+    <section role="tabpanel" id="vlab-panel-mindmap" aria-labelledby="vlab-tab-mindmap" data-vlab-panel="mindmap">
+      <div class="vlab-panel-card">
+        <div class="vlab-subpicker" role="group" aria-label="Select chapter flowchart">
+          <button type="button" class="subject-pill-btn active" data-mindmap="reproduction">Menstrual Cycle &amp; Reproduction</button>
+          <button type="button" class="subject-pill-btn" data-mindmap="mitosis">Mitosis vs Meiosis</button>
+          <button type="button" class="subject-pill-btn" data-mindmap="carbon">Carbon Functional Groups</button>
+          <button type="button" class="subject-pill-btn" data-mindmap="circle">Circle Theorems</button>
+        </div>
+
+        <div id="vlab-mindmap-stage" class="vlab-visual-stage"></div>
+      </div>
+    </section>
+
+    <!-- Tab Panel 2: Step-by-Step 2-Minute Diagram Drawing Trainer -->
+    <section role="tabpanel" id="vlab-panel-diagrams" aria-labelledby="vlab-tab-diagrams" data-vlab-panel="diagrams" hidden>
+      <div class="vlab-panel-card">
+        <div class="vlab-subpicker" role="group" aria-label="Select board diagram">
+          <button type="button" class="subject-pill-btn active" data-diagram="heart">Human Heart (6 Steps)</button>
+          <button type="button" class="subject-pill-btn" data-diagram="flower">Flower L.S. (5 Steps)</button>
+          <button type="button" class="subject-pill-btn" data-diagram="lens">Convex Lens Ray Diagram (5 Steps)</button>
+        </div>
+
+        <div class="vlab-diagram-grid">
+          <div id="vlab-diagram-svg-box" class="vlab-svg-canvas"></div>
+          <div class="vlab-diagram-controls">
+            <span class="badge badge-primary" id="vlab-diagram-step-badge">Step 1 of 6</span>
+            <h2 id="vlab-diagram-title" style="font-size: 1.25rem; margin: 0.65rem 0 0.4rem;">Human Heart &mdash; Easy 6-Step Trick</h2>
+            <p id="vlab-diagram-tip" class="vlab-step-tip"></p>
+            <div class="vlab-step-actions">
+              <button type="button" id="vlab-diag-prev" class="btn btn-sm btn-secondary">&larr; Prev</button>
+              <button type="button" id="vlab-diag-next" class="btn btn-sm btn-primary">Next Step &rarr;</button>
+              <button type="button" id="vlab-diag-play" class="btn btn-sm btn-outline">Auto-Play</button>
+            </div>
+            <ol id="vlab-diagram-steps-list" class="vlab-steps-list"></ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab Panel 3: Interactive Concept Animations -->
+    <section role="tabpanel" id="vlab-panel-animations" aria-labelledby="vlab-tab-animations" data-vlab-panel="animations" hidden>
+      <div class="vlab-anim-stack">
+        <!-- Kepler's Laws Interactive Orbit -->
+        <div class="vlab-panel-card">
+          <div class="vlab-anim-header">
+            <div>
+              <span class="badge badge-primary">Physics &bull; Gravitation</span>
+              <h2 style="font-size: 1.25rem; margin-top: 0.4rem;">Kepler&rsquo;s Laws: Ellipse &amp; Two Foci Interactive</h2>
+              <p class="text-secondary" style="font-size: 0.88rem; margin: 0.2rem 0 0;">
+                An ellipse has <strong>two foci (S&#8321; and F&#8322;)</strong>. The Sun sits at one focus &mdash; watch how planet speed rises closer to S&#8321; so equal areas are swept in equal times!
+              </p>
+            </div>
+            <button type="button" id="kepler-play-btn" class="btn btn-sm btn-secondary">Pause</button>
+          </div>
+
+          <div class="vlab-kepler-layout">
+            <canvas id="kepler-canvas" width="520" height="300" aria-label="Interactive simulation of Kepler's elliptical planetary orbit"></canvas>
+            <div class="vlab-kepler-panel">
+              <div class="form-group" style="margin-bottom: 0.9rem;">
+                <label for="kepler-ecc-slider" class="form-label" style="display:flex;justify-content:space-between;">
+                  <span>Orbit Shape (Eccentricity)</span>
+                  <strong id="kepler-ecc-val">0.55 (Ellipse)</strong>
+                </label>
+                <input type="range" id="kepler-ecc-slider" min="0" max="0.68" step="0.02" value="0.55" style="width: 100%;">
+              </div>
+              <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.85rem;font-weight:600;cursor:pointer;margin-bottom:0.9rem;">
+                <input type="checkbox" id="kepler-areas-chk" checked>
+                <span>Highlight Equal Areas in Equal Time (2nd Law)</span>
+              </label>
+              <div class="vlab-kepler-metrics">
+                <div><span>Live Speed:</span> <strong id="kepler-speed-readout">Fast (Perihelion)</strong></div>
+                <div><span>Law 3 Rule:</span> <strong>T&sup2; &prop; r&sup3;</strong></div>
+              </div>
+              <p class="form-hint" style="margin-top: 0.75rem; margin-bottom: 0;">
+                Slide eccentricity to <strong>0.00</strong> and notice how both foci merge into one circle center!
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Newton's 3 Laws Comparative Visual -->
+        <div class="vlab-panel-card">
+          <div style="margin-bottom: 1rem;">
+            <span class="badge badge-primary">Physics &bull; Force &amp; Motion</span>
+            <h2 style="font-size: 1.25rem; margin-top: 0.4rem;">Newton&rsquo;s 3 Laws at a Glance</h2>
+          </div>
+
+          <div class="vlab-newton-grid">
+            <div class="vlab-newton-card">
+              <div class="vlab-newton-num">1st Law &bull; Inertia</div>
+              <svg viewBox="0 0 220 90" width="220" height="90" aria-hidden="true">
+                <line x1="12" y1="74" x2="208" y2="74" stroke="currentColor" stroke-opacity="0.35" stroke-width="2"/>
+                <rect x="28" y="42" width="44" height="30" rx="5" fill="#4f46e5"/>
+                <text x="50" y="61" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">v = 0</text>
+                <path d="M84 57 L128 57 M122 51 L130 57 L122 63" stroke="#06b6d4" stroke-width="2.5" fill="none"/>
+                <text x="106" y="46" text-anchor="middle" fill="#0891b2" font-size="9" font-weight="700">Net F = 0</text>
+                <rect x="142" y="42" width="44" height="30" rx="5" fill="#06b6d4"/>
+                <text x="164" y="61" text-anchor="middle" fill="#fff" font-size="11" font-weight="700">Stays</text>
+              </svg>
+              <p>An object keeps its state of rest or uniform motion unless an unbalanced external force acts.</p>
+            </div>
+
+            <div class="vlab-newton-card">
+              <div class="vlab-newton-num">2nd Law &bull; F = m &times; a</div>
+              <div style="margin: 0.4rem 0 0.65rem;">
+                <label for="newton-force-slider" style="font-size:0.78rem;font-weight:600;display:flex;justify-content:space-between;">
+                  <span>Push Force (Mass = 2 kg)</span>
+                  <strong id="newton-fma-readout">F = 10 N &rarr; a = 5.0 m/s&sup2;</strong>
+                </label>
+                <input type="range" id="newton-force-slider" min="2" max="20" step="2" value="10" style="width:100%;margin-top:0.3rem;">
+              </div>
+              <div class="vlab-acc-bar-track">
+                <div id="newton-acc-bar" class="vlab-acc-bar-fill" style="width: 50%;"></div>
+              </div>
+              <p>More force = faster acceleration. Heavier mass = smaller acceleration.</p>
+            </div>
+
+            <div class="vlab-newton-card">
+              <div class="vlab-newton-num">3rd Law &bull; Action = &minus;Reaction</div>
+              <svg viewBox="0 0 220 90" width="220" height="90" aria-hidden="true">
+                <rect x="86" y="34" width="48" height="32" rx="6" fill="#10b981"/>
+                <text x="110" y="54" text-anchor="middle" fill="#fff" font-size="10" font-weight="700">Rocket</text>
+                <path d="M82 50 L32 50 M40 44 L30 50 L40 56" stroke="#ef4444" stroke-width="2.5" fill="none"/>
+                <text x="56" y="38" text-anchor="middle" fill="#ef4444" font-size="9" font-weight="700">Gas Push</text>
+                <path d="M138 50 L188 50 M180 44 L190 50 L180 56" stroke="#4f46e5" stroke-width="2.5" fill="none"/>
+                <text x="164" y="38" text-anchor="middle" fill="#4f46e5" font-size="9" font-weight="700">Lift Force</text>
+              </svg>
+              <p>Every action has an equal and opposite reaction acting on two different bodies simultaneously.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-container">
+      <div class="footer-brand">
+        <a href="../index.html" class="brand-logo">
+          <div class="brand-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+          </div>
+          <span>BoardsBuddy</span>
+        </a>
+        <p>Your trusted companion for board exam preparation.</p>
+        <h4>Prepare Smart. Practice More. Score Better.</h4>
+      </div>
+
+      <div class="footer-col">
+        <h4>Study Resources</h4>
+        <ul class="footer-links">
+          <li><a href="textbooks.html">Textbooks</a></li>
+          <li><a href="visual-lab.html">Visual Lab</a></li>
+          <li><a href="notes.html">Chapter Notes</a></li>
+          <li><a href="short-notes.html">Short Notes &amp; Formulas</a></li>
+          <li><a href="pyqs.html">Previous Year Papers</a></li>
+          <li><a href="chapterwise-pyqs.html">Chapterwise PYQs</a></li>
+          <li><a href="pyq-solutions.html">PYQ Solutions</a></li>
+          <li><a href="quiz.html">Quiz</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4>About &amp; Legal</h4>
+        <ul class="footer-links">
+          <li><a href="privacy-policy.html">Privacy Policy</a></li>
+          <li><a href="about-us.html">About Us</a></li>
+          <li><a href="terms-and-conditions.html">Terms and Conditions</a></li>
+          <li><a href="contact-us.html">Contact Us</a></li>
+          <li><a href="returns-refunds.html">Returns & Refunds</a></li>
+          <li><a href="dmca-copyright.html">DMCA &amp; Copyright</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-bottom">
+      <div>&copy; 2026 BoardsBuddy. All rights reserved. Helping students prepare confidently for board examinations.</div>
+    </div>
+  </footer>
+
+  <script defer src="../js/config.js?v=20261221"></script>
+  <script defer src="../js/data/mock-seed.js?v=20261221"></script>
+  <script defer src="../js/supabase-client.js?v=20261221"></script>
+  <script defer src="../js/services/auth.js?v=20261221"></script>
+  <script defer src="../js/services/db.js?v=20261221"></script>
+  <script defer src="../js/utils/ui.js?v=20261221"></script>
+  <script defer src="../js/pages/visual-lab.js?v=20261221"></script>
+</body>
+</html>

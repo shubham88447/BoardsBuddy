@@ -129,7 +129,7 @@
           </h1>
 
           <p class="hero-subtitle">
-            Official Textbooks, Chapter Notes, Formula Sheets, Previous Year Papers, Quizzes, and a built-in Hinglish/English AI Tutor &mdash; everything you need in one fast workspace.
+            Visual Mind Maps, Official Textbooks, PYQs, MCQ Quizzes &amp; Hinglish AI Help &mdash; all free in one workspace.
           </p>
 
           <div class="hero-actions">
@@ -140,12 +140,12 @@
                 <polyline points="12 5 19 12 12 19" />
               </svg>
             </a>
-            <a href="pages/textbooks.html" class="btn btn-lg btn-secondary">
+            <a href="pages/visual-lab.html" class="btn btn-lg btn-secondary">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 3" />
               </svg>
-              <span>Explore Textbooks</span>
+              <span>Visual Lab &amp; Diagrams</span>
             </a>
           </div>
 
@@ -231,24 +231,51 @@
         </div>
       </div>
 
-      <!-- Capabilities Strip -->
-      <div class="capabilities-strip" aria-label="Key study modules">
-        <span>Official Textbooks</span>
-        <span>Chapter Notes</span>
-        <span>Formula Sheets</span>
-        <span>2020&ndash;2026 PYQs</span>
-        <span>Step-by-Step Solutions</span>
-        <span>Scan Question OCR</span>
-        <span>Hinglish AI Tutor</span>
-        <span>Chapter MCQ Quizzes</span>
+      <!-- Picture-First Quick Navigation Tiles -->
+      <div class="bb-visual-tiles-grid" aria-label="Quick study shortcuts">
+        <a href="pages/textbooks.html" class="bb-visual-tile">
+          <div class="bb-visual-tile-icon" style="background: rgba(79,70,229,0.12); color: var(--primary-600);">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          </div>
+          <strong>Textbooks</strong>
+          <span>Official Chapter PDFs</span>
+        </a>
+        <a href="pages/visual-lab.html" class="bb-visual-tile">
+          <div class="bb-visual-tile-icon" style="background: rgba(8,145,178,0.12); color: #0891b2;">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          </div>
+          <strong>Visual Lab</strong>
+          <span>Mind Maps &amp; 2-Min Diagrams</span>
+        </a>
+        <a href="pages/notes.html" class="bb-visual-tile">
+          <div class="bb-visual-tile-icon" style="background: rgba(245,158,11,0.12); color: #d97706;">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          </div>
+          <strong>Notes &amp; Formulas</strong>
+          <span>Crisp Chapter Sheets</span>
+        </a>
+        <a href="pages/pyqs.html" class="bb-visual-tile">
+          <div class="bb-visual-tile-icon" style="background: rgba(16,185,129,0.12); color: #059669;">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          </div>
+          <strong>Board PYQs</strong>
+          <span>2020&ndash;2026 + Solutions</span>
+        </a>
+        <a href="pages/quiz.html" class="bb-visual-tile">
+          <div class="bb-visual-tile-icon" style="background: rgba(236,72,153,0.12); color: #db2777;">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          </div>
+          <strong>MCQ Quiz</strong>
+          <span>Instant Chapter Test</span>
+        </a>
       </div>
 
       <!-- Feature Grid -->
       <div class="main-container" style="padding-bottom: 0;">
         <div class="section-heading-block bb-scroll-reveal">
-          <span class="badge badge-primary">All-In-One Toolkit</span>
-          <h2>Everything You Need to Score Higher</h2>
-          <p>Switch cleanly between textbooks, concise revision notes, solved papers, quizzes, and instant AI help.</p>
+          <span class="badge badge-primary">Visual Study System</span>
+          <h2>Learn Faster With Pictures &amp; Solved Papers</h2>
+          <p>Less reading clutter &mdash; jump straight to chapter visuals, textbooks, PYQs, or quizzes.</p>
         </div>
 
         <div class="features-grid">
@@ -261,13 +288,25 @@
               </svg>
             </div>
             <h3>Official Textbooks</h3>
-            <p>Access official Balbharati e-textbooks for all Class 10 subjects. Read them directly in your browser or
-              download them for offline study.</p>
+            <p>Chapter-wise official textbooks ready to read or download offline.</p>
             <a href="pages/textbooks.html" class="btn btn-sm btn-outline" style="margin-top: 1rem;">View Textbooks
               &rarr;</a>
           </div>
 
-          <!-- 2. Comprehensive Notes -->
+          <!-- 2. Visual Lab -->
+          <div class="feature-card bb-scroll-reveal">
+            <div class="feature-icon-wrapper" style="background: rgba(6, 182, 212, 0.12); color: #0891b2;">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 3" />
+              </svg>
+            </div>
+            <h3>Mind Maps &amp; 2-Min Diagrams</h3>
+            <p>Visual flowcharts, Heart/Flower drawing steps &amp; Kepler physics animations.</p>
+            <a href="pages/visual-lab.html" class="btn btn-sm btn-outline" style="margin-top: 1rem;">Open Visual Lab &rarr;</a>
+          </div>
+
+          <!-- 3. Comprehensive Notes -->
           <div class="feature-card bb-scroll-reveal">
             <div class="feature-icon-wrapper" style="background: rgba(6, 182, 212, 0.1); color: #0891b2;">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -275,16 +314,14 @@
                 <polyline points="14 2 14 8 20 8" />
                 <line x1="16" y1="13" x2="8" y2="13" />
                 <line x1="16" y1="17" x2="8" y2="17" />
-                <polyline points="10 9 9 9 8 9" />
               </svg>
             </div>
             <h3>Chapter-Wise Notes</h3>
-            <p>Structured, verified revision notes aligned with official board exam syllabi, including
-              definitions, derivations, and practice sets.</p>
+            <p>Clean board-aligned definitions, derivations &amp; quick revision points.</p>
             <a href="pages/notes.html" class="btn btn-sm btn-outline" style="margin-top: 1rem;">Read Notes &rarr;</a>
           </div>
 
-          <!-- 3. Short Notes -->
+          <!-- 4. Short Notes -->
           <div class="feature-card bb-scroll-reveal">
             <div class="feature-icon-wrapper" style="background: rgba(245, 158, 11, 0.1); color: #d97706;">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -292,13 +329,12 @@
               </svg>
             </div>
             <h3>Quick Formula Sheets</h3>
-            <p>Cheat sheets containing all vital Mathematical &amp; Physics formulas, Important Points and reaction
-              equations for rapid exam revision.</p>
+            <p>Last-minute Maths formulas, Science reactions &amp; theorem cheat sheets.</p>
             <a href="pages/short-notes.html" class="btn btn-sm btn-outline" style="margin-top: 1rem;">Formula Sheets
               &rarr;</a>
           </div>
 
-          <!-- 4. PYQs Papers -->
+          <!-- 5. PYQs Papers -->
           <div class="feature-card bb-scroll-reveal">
             <div class="feature-icon-wrapper" style="background: rgba(16, 185, 129, 0.1); color: #059669;">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -308,29 +344,9 @@
                 <line x1="3" y1="10" x2="21" y2="10" />
               </svg>
             </div>
-            <h3>Year-Wise PYQ Papers</h3>
-            <p>Complete original board question papers from 2020 to 2026 (March &amp; July sessions) with marks distribution
-              and time guidelines.</p>
+            <h3>Year-Wise &amp; Chapter PYQs</h3>
+            <p>2020&ndash;2026 board papers plus chapter &amp; marks-sorted questions.</p>
             <a href="pages/pyqs.html" class="btn btn-sm btn-outline" style="margin-top: 1rem;">Browse Papers &rarr;</a>
-          </div>
-
-          <!-- 5. Chapterwise PYQs -->
-          <div class="feature-card bb-scroll-reveal">
-            <div class="feature-icon-wrapper" style="background: rgba(139, 92, 246, 0.1); color: #7c3aed;">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="8" y1="6" x2="21" y2="6" />
-                <line x1="8" y1="12" x2="21" y2="12" />
-                <line x1="8" y1="18" x2="21" y2="18" />
-                <line x1="3" y1="6" x2="3.01" y2="6" />
-                <line x1="3" y1="12" x2="3.01" y2="12" />
-                <line x1="3" y1="18" x2="3.01" y2="18" />
-              </svg>
-            </div>
-            <h3>Chapterwise Questions</h3>
-            <p>Master high-yield questions sorted by chapter and mark weightage (1 mark, 2 marks, 3 marks, 4 marks) to
-              target your weak spots.</p>
-            <a href="pages/chapterwise-pyqs.html" class="btn btn-sm btn-outline" style="margin-top: 1rem;">Chapterwise
-              PYQs &rarr;</a>
           </div>
 
           <!-- 6. PYQ Solutions -->
@@ -342,8 +358,7 @@
               </svg>
             </div>
             <h3>Step-by-Step Solutions</h3>
-            <p>Detailed Year-Wise model answers with step-by-step mathematical working, formulas, diagrams, and marking
-              scheme.</p>
+            <p>Board model answers with marking scheme, formulas &amp; diagram steps.</p>
             <a href="pages/pyq-solutions.html" class="btn btn-sm btn-outline" style="margin-top: 1rem;">Explore
               Solutions &rarr;</a>
           </div>
@@ -410,6 +425,7 @@
         <h4>Study Resources</h4>
         <ul class="footer-links">
           <li><a href="pages/textbooks.html">Textbooks</a></li>
+          <li><a href="pages/visual-lab.html">Visual Lab</a></li>
           <li><a href="pages/notes.html">Chapter Notes</a></li>
           <li><a href="pages/short-notes.html">Short Notes & Formulas</a></li>
           <li><a href="pages/pyqs.html">Previous Year Papers</a></li>

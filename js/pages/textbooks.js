@@ -47,8 +47,29 @@ document.addEventListener('DOMContentLoaded', async () => {
       'linear-gradient(135deg, #4338ca, #6366f1)',
       'linear-gradient(135deg, #0e7490, #06b6d4)',
       'linear-gradient(135deg, #1d4ed8, #3b82f6)',
-      'linear-gradient(135deg, #047857, #10b981)'
+      'linear-gradient(135deg, #047857, #10b981)',
+      'linear-gradient(135deg, #7c3aed, #a855f7)'
     ];
+
+    function getSubjectArtwork(subjectName = '') {
+      const s = String(subjectName || '').toLowerCase();
+      if (/geometry|part 2.*math|trigonometry/.test(s)) {
+        return `<svg width="52" height="52" viewBox="0 0 64 64" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.5"><polygon points="32,8 56,52 8,52" fill="rgba(255,255,255,0.1)"/><circle cx="32" cy="36" r="10"/><line x1="32" y1="8" x2="32" y2="52" stroke-dasharray="3 3"/></svg>`;
+      }
+      if (/algebra|math/.test(s)) {
+        return `<svg width="52" height="52" viewBox="0 0 64 64" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.5"><path d="M10 48 Q32 6 54 48" /><line x1="6" y1="32" x2="58" y2="32" stroke-opacity="0.45"/><line x1="32" y1="6" x2="32" y2="58" stroke-opacity="0.45"/><text x="38" y="22" fill="#fff" font-size="13" font-weight="800" stroke="none">x²</text></svg>`;
+      }
+      if (/science.*2|bio|life/.test(s)) {
+        return `<svg width="52" height="52" viewBox="0 0 64 64" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.4"><path d="M20 10 C44 22 44 42 20 54"/><path d="M44 10 C20 22 20 42 44 54"/><line x1="24" y1="20" x2="40" y2="20"/><line x1="24" y1="32" x2="40" y2="32"/><line x1="24" y1="44" x2="40" y2="44"/></svg>`;
+      }
+      if (/science|phys|chem/.test(s)) {
+        return `<svg width="52" height="52" viewBox="0 0 64 64" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.2"><ellipse cx="32" cy="32" rx="22" ry="9" transform="rotate(30 32 32)"/><ellipse cx="32" cy="32" rx="22" ry="9" transform="rotate(-30 32 32)"/><ellipse cx="32" cy="32" rx="22" ry="9" transform="rotate(90 32 32)"/><circle cx="32" cy="32" r="4.5" fill="#fff" stroke="none"/></svg>`;
+      }
+      if (/hindi|marathi|sanskrit|english/.test(s)) {
+        return `<svg width="52" height="52" viewBox="0 0 64 64" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.4"><path d="M48 12 C30 14 18 28 16 48 L36 38 C46 32 50 22 48 12 Z" fill="rgba(255,255,255,0.12)"/><line x1="12" y1="52" x2="40" y2="24"/></svg>`;
+      }
+      return `<svg width="52" height="52" viewBox="0 0 64 64" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2.3"><circle cx="32" cy="32" r="20"/><ellipse cx="32" cy="32" rx="9" ry="20"/><line x1="12" y1="32" x2="52" y2="32"/></svg>`;
+    }
 
     function renderTextbooks(selectedSubjectId = '') {
       const resources = selectedSubjectId
@@ -80,6 +101,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       container.innerHTML = resources.map((tb, idx) => {
         const subject = subjects.find(s => s.id === tb.subject_id) || { name: 'Subject', code: 'SUB' };
         const coverGradient = gradients[idx % gradients.length];
+        const coverArtwork = getSubjectArtwork(subject.name);
         const viewerUrl = `viewer.html?resourceId=${encodeURIComponent(tb.id)}&type=textbook`;
         const hasDownload = Boolean((tb.file_url || tb.external_url || (tb.storage_bucket && tb.storage_path)) && tb.allow_download !== false);
 
@@ -87,14 +109,19 @@ document.addEventListener('DOMContentLoaded', async () => {
           <div class="textbook-card">
             <div class="textbook-cover-wrapper">
               <div class="textbook-mock-book" style="background: ${coverGradient};">
-                <div style="font-size: 0.7rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; opacity: 0.9;">
+                <div style="font-size: 0.65rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; opacity: 0.9;">
                   ${UI.escapeHtml(ctx.boardName)}
                 </div>
-                <div style="font-size: 1rem; font-weight: 800; line-height: 1.25;">
-                  ${UI.escapeHtml(subject.name)}
+                <div style="display:flex;justify-content:center;align-items:center;margin:0.25rem 0;">
+                  ${coverArtwork}
                 </div>
-                <div style="font-size: 0.75rem; opacity: 0.85; font-weight: 600;">
-                  ${UI.escapeHtml(ctx.className)}
+                <div>
+                  <div style="font-size: 0.92rem; font-weight: 800; line-height: 1.2;">
+                    ${UI.escapeHtml(subject.name)}
+                  </div>
+                  <div style="font-size: 0.7rem; opacity: 0.85; font-weight: 600; margin-top: 0.15rem;">
+                    ${UI.escapeHtml(ctx.className)}
+                  </div>
                 </div>
               </div>
             </div>
