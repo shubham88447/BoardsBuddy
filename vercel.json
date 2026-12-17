@@ -9,7 +9,6 @@
     { "source": "/returns-refunds", "destination": "/pages/returns-refunds" },
     { "source": "/dmca-copyright", "destination": "/pages/dmca-copyright" },
     { "source": "/textbooks", "destination": "/pages/textbooks" },
-    { "source": "/visual-lab", "destination": "/pages/visual-lab" },
     { "source": "/notes", "destination": "/pages/notes" },
     { "source": "/short-notes", "destination": "/pages/short-notes" },
     { "source": "/pyqs", "destination": "/pages/pyqs" },
