@@ -7,6 +7,9 @@
 create extension if not exists "uuid-ossp";
 
 -- 2. Clean Existing Tables (if re-running setup)
+drop table if exists public.textbook_chapter_extracts cascade;
+drop table if exists public.ai_usage_daily cascade;
+drop table if exists public.ai_settings cascade;
 drop table if exists public.study_tabs cascade;
 drop table if exists public.contact_messages cascade;
 drop table if exists public.quiz_bookmarks cascade;
@@ -39,31 +42,6 @@ create table public.profiles (
   selected_class_id uuid,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null
-);
-
--- P. AI Study Assistant Configuration & Usage Tables (Zero-PII daily counters)
-create table public.ai_settings (
-  id text primary key default 'default' check (id = 'default'),
-  is_enabled boolean not null default true,
-  vision_enabled boolean not null default false,
-  daily_user_limit integer not null default 3 check (daily_user_limit between 1 and 50),
-  daily_global_limit integer not null default 30 check (daily_global_limit between 1 and 100000),
-  max_input_words integer not null default 300 check (max_input_words between 50 and 1000),
-  max_output_tokens integer not null default 700 check (max_output_tokens between 128 and 4096),
-  global_cooldown_until timestamp with time zone,
-  last_quota_error_at timestamp with time zone,
-  last_quota_error_message text,
-  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
-);
-
-create table public.ai_usage_daily (
-  usage_date date not null default (timezone('Asia/Kolkata', now()))::date,
-  user_id uuid references auth.users(id) on delete cascade not null,
-  request_count integer not null default 0 check (request_count >= 0),
-  approx_tokens_in integer not null default 0 check (approx_tokens_in >= 0),
-  approx_tokens_out integer not null default 0 check (approx_tokens_out >= 0),
-  last_request_at timestamp with time zone default timezone('utc'::text, now()) not null,
-  primary key (usage_date, user_id)
 );
 
 -- B. User Roles (Explicit Role Management)
@@ -151,31 +129,6 @@ create table public.resources (
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
--- P. AI Study Assistant Configuration & Usage Tables (Zero-PII daily counters)
-create table public.ai_settings (
-  id text primary key default 'default' check (id = 'default'),
-  is_enabled boolean not null default true,
-  vision_enabled boolean not null default false,
-  daily_user_limit integer not null default 3 check (daily_user_limit between 1 and 50),
-  daily_global_limit integer not null default 30 check (daily_global_limit between 1 and 100000),
-  max_input_words integer not null default 300 check (max_input_words between 50 and 1000),
-  max_output_tokens integer not null default 700 check (max_output_tokens between 128 and 4096),
-  global_cooldown_until timestamp with time zone,
-  last_quota_error_at timestamp with time zone,
-  last_quota_error_message text,
-  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
-);
-
-create table public.ai_usage_daily (
-  usage_date date not null default (timezone('Asia/Kolkata', now()))::date,
-  user_id uuid references auth.users(id) on delete cascade not null,
-  request_count integer not null default 0 check (request_count >= 0),
-  approx_tokens_in integer not null default 0 check (approx_tokens_in >= 0),
-  approx_tokens_out integer not null default 0 check (approx_tokens_out >= 0),
-  last_request_at timestamp with time zone default timezone('utc'::text, now()) not null,
-  primary key (usage_date, user_id)
-);
-
 -- H. Bookmarks Table
 create table public.bookmarks (
   id uuid default uuid_generate_v4() primary key,
@@ -214,31 +167,6 @@ create table public.quiz_questions (
   created_by uuid references auth.users(id) on delete set null,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null
-);
-
--- P. AI Study Assistant Configuration & Usage Tables (Zero-PII daily counters)
-create table public.ai_settings (
-  id text primary key default 'default' check (id = 'default'),
-  is_enabled boolean not null default true,
-  vision_enabled boolean not null default false,
-  daily_user_limit integer not null default 3 check (daily_user_limit between 1 and 50),
-  daily_global_limit integer not null default 30 check (daily_global_limit between 1 and 100000),
-  max_input_words integer not null default 300 check (max_input_words between 50 and 1000),
-  max_output_tokens integer not null default 700 check (max_output_tokens between 128 and 4096),
-  global_cooldown_until timestamp with time zone,
-  last_quota_error_at timestamp with time zone,
-  last_quota_error_message text,
-  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
-);
-
-create table public.ai_usage_daily (
-  usage_date date not null default (timezone('Asia/Kolkata', now()))::date,
-  user_id uuid references auth.users(id) on delete cascade not null,
-  request_count integer not null default 0 check (request_count >= 0),
-  approx_tokens_in integer not null default 0 check (approx_tokens_in >= 0),
-  approx_tokens_out integer not null default 0 check (approx_tokens_out >= 0),
-  last_request_at timestamp with time zone default timezone('utc'::text, now()) not null,
-  primary key (usage_date, user_id)
 );
 
 -- K. Quiz Attempts Table
@@ -343,6 +271,22 @@ create table public.ai_usage_daily (
   primary key (usage_date, user_id)
 );
 
+-- Q. Official Textbook Knowledge Grounding Extracts
+create table public.textbook_chapter_extracts (
+  id uuid primary key default gen_random_uuid(),
+  resource_id uuid references public.resources(id) on delete cascade unique not null,
+  board_id uuid references public.boards(id) on delete cascade,
+  class_id uuid references public.classes(id) on delete cascade,
+  subject_id uuid references public.subjects(id) on delete cascade,
+  chapter_id uuid references public.chapters(id) on delete cascade,
+  chapter_title text,
+  subject_name text,
+  pages_json jsonb not null default '[]'::jsonb,
+  total_pages integer not null default 0,
+  extracted_chars integer not null default 0,
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
 -- ============================================================================
 -- 4. Indexes for High Performance
 -- ============================================================================
@@ -359,6 +303,8 @@ create index idx_quiz_questions_chapter_status on public.quiz_questions(chapter_
 create index idx_quiz_attempts_user on public.quiz_attempts(user_id, submitted_at desc);
 create index idx_quiz_responses_attempt on public.quiz_responses(attempt_id);
 create index idx_ai_usage_daily_user_date on public.ai_usage_daily(user_id, usage_date desc);
+create index idx_textbook_extracts_chapter on public.textbook_chapter_extracts(chapter_id);
+create index idx_textbook_extracts_subject on public.textbook_chapter_extracts(subject_id);
 
 -- ============================================================================
 -- 5. Helper Functions & Triggers
@@ -428,6 +374,34 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
 
+create or replace function public.protect_profile_email()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_jwt_email text := nullif(trim(coalesce(auth.jwt()->>'email', '')), '');
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.email is distinct from old.email then
+      if v_jwt_email is not null and lower(trim(coalesce(new.email, ''))) = lower(v_jwt_email) then
+        new.email := v_jwt_email;
+      else
+        new.email := old.email;
+      end if;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_protect_profile_email on public.profiles;
+create trigger trg_protect_profile_email
+  before update on public.profiles
+  for each row
+  execute function public.protect_profile_email();
+
 -- ============================================================================
 -- 6. Row Level Security (RLS) Policies
 -- ============================================================================
@@ -449,6 +423,7 @@ alter table public.contact_messages enable row level security;
 alter table public.study_tabs enable row level security;
 alter table public.ai_settings enable row level security;
 alter table public.ai_usage_daily enable row level security;
+alter table public.textbook_chapter_extracts enable row level security;
 
 -- Profiles Policies
 create policy "Users can view own profile or admin can view all"
@@ -696,6 +671,36 @@ create policy "Users can view own ai_usage_daily"
 
 create policy "Admins can view all ai_usage_daily"
   on public.ai_usage_daily for select to authenticated
+  using (public.is_admin());
+
+-- Textbook Chapter Extracts Policies
+revoke all on public.textbook_chapter_extracts from public, anon;
+grant select, insert, update, delete on public.textbook_chapter_extracts to authenticated;
+
+create policy "Authenticated users can read published textbook extracts"
+  on public.textbook_chapter_extracts for select to authenticated
+  using (
+    public.is_admin()
+    or exists (
+      select 1
+      from public.resources r
+      where r.id = textbook_chapter_extracts.resource_id
+        and r.is_published = true
+        and r.type = 'textbook'
+    )
+  );
+
+create policy "Admins can insert textbook extracts"
+  on public.textbook_chapter_extracts for insert to authenticated
+  with check (public.is_admin());
+
+create policy "Admins can update textbook extracts"
+  on public.textbook_chapter_extracts for update to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+create policy "Admins can delete textbook extracts"
+  on public.textbook_chapter_extracts for delete to authenticated
   using (public.is_admin());
 
 insert into public.ai_settings (id, is_enabled, vision_enabled, daily_user_limit, daily_global_limit, max_input_words, max_output_tokens)

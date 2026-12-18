@@ -131,6 +131,7 @@ const Admin = (function () {
   async function init() {
     const isAuthorized = await AuthService.requireAdminAuth('login.html');
     if (!isAuthorized) return;
+    document.body.style.visibility = 'visible';
 
     const user = await AuthService.getCurrentUser();
     if (userEmailSpan) userEmailSpan.textContent = user.email || 'Admin User';
@@ -1107,9 +1108,11 @@ const Admin = (function () {
 
     if (rows.length < 2) return [];
     const headers = rows[0].map(h => h.toLowerCase().trim().replace(/\s+/g, '_'));
+    const FORBIDDEN_CSV_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
     return rows.slice(1).map(cols => {
-      const obj = {};
+      const obj = Object.create(null);
       headers.forEach((h, idx) => {
+        if (!h || FORBIDDEN_CSV_KEYS.has(h)) return;
         obj[h] = cols[idx] !== undefined ? cols[idx] : '';
       });
       return obj;

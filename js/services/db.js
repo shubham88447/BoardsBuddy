@@ -1366,8 +1366,43 @@ const DbService = (function () {
     }
   }
 
+  const RESOURCE_ALLOWED_FIELDS = [
+    'type',
+    'board_id',
+    'class_id',
+    'subject_id',
+    'chapter_id',
+    'title',
+    'description',
+    'file_url',
+    'storage_bucket',
+    'storage_path',
+    'external_url',
+    'content_text',
+    'year',
+    'marks',
+    'topic',
+    'is_published',
+    'allow_download',
+    'created_by'
+  ];
+
+  function pickAllowedResourceFields(raw) {
+    const picked = {};
+    if (!raw || typeof raw !== 'object') return picked;
+    for (const key of RESOURCE_ALLOWED_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(raw, key)) {
+        picked[key] = raw[key];
+      }
+    }
+    return picked;
+  }
+
   async function saveResource(resourceData) {
-    const cleanData = { ...resourceData };
+    const cleanData = pickAllowedResourceFields(resourceData);
+    if (resourceData && Object.prototype.hasOwnProperty.call(resourceData, 'id') && resourceData.id) {
+      cleanData.id = resourceData.id;
+    }
     if ('file_url' in cleanData) {
       cleanData.file_url = cleanData.file_url ? validateResourceUrlField(cleanData.file_url, 'file URL') : null;
       if (!cleanData.storage_bucket || !cleanData.storage_path) {

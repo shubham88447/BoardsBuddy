@@ -32,9 +32,37 @@ const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8'
 };
 
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getSafeDevCorsOrigin(req) {
+  const origin = String(req?.headers?.origin || '').trim();
+  if (!origin) return '';
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+      return parsed.origin;
+    }
+  } catch {}
+  return '';
+}
+
 const server = http.createServer(async (req, res) => {
   const parsedUrl = url.parse(req.url);
-  let pathname = decodeURIComponent(parsedUrl.pathname);
+  let pathname = '/';
+  try {
+    pathname = decodeURIComponent(parsedUrl.pathname || '/');
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('400 - Malformed Request Path');
+    return;
+  }
 
   // Route local /api/ai-assistant requests to the serverless handler during local dev
   if (pathname === '/api/ai-assistant') {
@@ -87,7 +115,7 @@ const server = http.createServer(async (req, res) => {
           <head><title>404 Not Found - BoardsBuddy</title></head>
           <body style="font-family: sans-serif; text-align: center; padding: 4rem;">
             <h1>404 - Page Not Found</h1>
-            <p>The requested file <code>${pathname}</code> does not exist.</p>
+            <p>The requested file <code>${escapeHtml(pathname)}</code> does not exist.</p>
             <p><a href="/index.html">&larr; Return to BoardsBuddy Home</a></p>
           </body>
           </html>
@@ -102,11 +130,17 @@ const server = http.createServer(async (req, res) => {
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
-    res.writeHead(200, {
+    const corsOrigin = getSafeDevCorsOrigin(req);
+    const headers = {
       'Content-Type': contentType,
-      'Access-Control-Allow-Origin': '*',
+      'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'no-cache'
-    });
+    };
+    if (corsOrigin) {
+      headers['Access-Control-Allow-Origin'] = corsOrigin;
+      headers['Vary'] = 'Origin';
+    }
+    res.writeHead(200, headers);
     res.end(data);
   });
 });
