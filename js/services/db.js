@@ -2522,6 +2522,512 @@ const DbService = (function () {
     return payload;
   }
 
+  /* ==========================================================================
+     Animated Video Lessons, Subtitles, Transcripts, Resources, Progress & Prep
+     ========================================================================== */
+  function validateVideoAssetUrl(rawUrl, fieldName = 'video URL') {
+    if (!rawUrl || typeof rawUrl !== 'string') return null;
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return null;
+    if (/^(video-assets|chapter-thumbnails)\/[a-zA-Z0-9._\/-]+$/i.test(trimmed)) {
+      return trimmed;
+    }
+    try {
+      const origin = typeof window !== 'undefined' && window.location ? window.location.origin : 'https://boardsbuddy.vercel.app';
+      const parsed = new URL(trimmed, origin);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.href;
+      }
+    } catch {
+      // invalid URL
+    }
+    throw new Error(`Invalid or unsafe ${fieldName}: only HTTP(S) URLs or Supabase Storage paths are permitted.`);
+  }
+
+  function isVideoSchemaMissingError(err) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return code === '42P01' || code === '42883' || code === 'PGRST205' || code === 'PGRST202' ||
+      msg.includes('video_lessons') || msg.includes('save_student_video_progress');
+  }
+
+  const VIDEO_LESSON_ALLOWED_FIELDS = [
+    'board_id',
+    'class_id',
+    'subject_id',
+    'chapter_id',
+    'title',
+    'description',
+    'thumbnail_url',
+    'video_url',
+    'video_storage_bucket',
+    'video_storage_path',
+    'stream_type',
+    'duration_seconds',
+    'language',
+    'difficulty',
+    'learning_objectives',
+    'key_formulas_definitions',
+    'textbook_page_refs',
+    'completion_threshold_pct',
+    'is_premium',
+    'status'
+  ];
+
+  async function getVideoLessons({ boardId, classId, subjectId, chapterId, difficulty, status, search, publishedOnly = true } = {}) {
+    if (bridge.isLive()) {
+      let query = bridge.client
+        .from('video_lessons')
+        .select('*, boards(name, code), classes(name, code), subjects(name, code), chapters(title, chapter_number)')
+        .order('created_at', { ascending: false });
+
+      if (publishedOnly && !status) query = query.eq('status', 'published');
+      if (status) query = query.eq('status', status);
+      if (boardId) query = query.eq('board_id', boardId);
+      if (classId) query = query.eq('class_id', classId);
+      if (subjectId) query = query.eq('subject_id', subjectId);
+      if (chapterId) query = query.eq('chapter_id', chapterId);
+      if (difficulty) query = query.eq('difficulty', difficulty);
+      const cleanTerm = sanitizeSearchTerm(search);
+      if (cleanTerm) {
+        query = query.or(`title.ilike.%${cleanTerm}%,description.ilike.%${cleanTerm}%,textbook_page_refs.ilike.%${cleanTerm}%`);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        if (isVideoSchemaMissingError(error)) {
+          const list = [];
+          list._schemaMissing = true;
+          return list;
+        }
+        throw error;
+      }
+      return data || [];
+    }
+
+    const lessons = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_VIDEO_LESSONS || 'boardsbuddy_mock_video_lessons_v1', mockSeed.videoLessons || []);
+    const boards = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_BOARDS, mockSeed.boards || []);
+    const classes = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_CLASSES, mockSeed.classes || []);
+    const subjects = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_SUBJECTS, mockSeed.subjects || []);
+    const chapters = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_CHAPTERS, mockSeed.chapters || []);
+    const term = (search || '').trim().toLowerCase();
+
+    return lessons
+      .filter(l => {
+        if (publishedOnly && !status && l.status !== 'published') return false;
+        if (status && l.status !== status) return false;
+        if (boardId && l.board_id !== boardId) return false;
+        if (classId && l.class_id !== classId) return false;
+        if (subjectId && l.subject_id !== subjectId) return false;
+        if (chapterId && l.chapter_id !== chapterId) return false;
+        if (difficulty && l.difficulty !== difficulty) return false;
+        if (term) {
+          const hay = `${l.title || ''} ${l.description || ''} ${l.textbook_page_refs || ''}`.toLowerCase();
+          if (!hay.includes(term)) return false;
+        }
+        return true;
+      })
+      .map(l => ({
+        ...l,
+        boards: boards.find(b => b.id === l.board_id) || null,
+        classes: classes.find(c => c.id === l.class_id) || null,
+        subjects: subjects.find(s => s.id === l.subject_id) || null,
+        chapters: chapters.find(ch => ch.id === l.chapter_id) || null
+      }))
+      .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+  }
+
+  async function getVideoLessonDetail(lessonId) {
+    if (!lessonId) return null;
+    if (bridge.isLive()) {
+      const [lessonRes, subsRes, transRes, resRes] = await Promise.all([
+        bridge.client
+          .from('video_lessons')
+          .select('*, boards(name, code), classes(name, code), subjects(name, code), chapters(title, chapter_number)')
+          .eq('id', lessonId)
+          .single(),
+        bridge.client.from('video_subtitles').select('*').eq('lesson_id', lessonId).order('is_default', { ascending: false }),
+        bridge.client.from('video_transcripts').select('*').eq('lesson_id', lessonId).maybeSingle(),
+        bridge.client.from('video_resources').select('*, resources(id, title, type, subject_id, chapter_id)').eq('lesson_id', lessonId).order('display_order', { ascending: true })
+      ]);
+      if (lessonRes.error) throw lessonRes.error;
+      return {
+        ...lessonRes.data,
+        subtitles: subsRes.data || [],
+        transcript: transRes.data || null,
+        resources: resRes.data || []
+      };
+    }
+
+    const list = await getVideoLessons({ publishedOnly: false });
+    const found = list.find(l => l.id === lessonId);
+    if (!found) return null;
+    return {
+      ...found,
+      subtitles: Array.isArray(found.subtitles) ? found.subtitles : [],
+      transcript: found.transcript || null,
+      resources: Array.isArray(found.resources) ? found.resources : []
+    };
+  }
+
+  async function saveVideoLessonBundle(bundle) {
+    const clean = {};
+    for (const k of VIDEO_LESSON_ALLOWED_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(bundle || {}, k)) {
+        clean[k] = bundle[k];
+      }
+    }
+    clean.title = String(clean.title || '').trim();
+    if (clean.title.length < 2) throw new Error('Lesson title must be at least 2 characters.');
+    if (!clean.board_id || !clean.class_id || !clean.subject_id || !clean.chapter_id) {
+      throw new Error('Board, Class, Subject, and Chapter are required.');
+    }
+    await validateHierarchy({
+      boardId: clean.board_id,
+      classId: clean.class_id,
+      subjectId: clean.subject_id,
+      chapterId: clean.chapter_id
+    });
+
+    clean.thumbnail_url = clean.thumbnail_url ? validateVideoAssetUrl(clean.thumbnail_url, 'thumbnail URL') : null;
+    clean.video_url = clean.video_url ? validateVideoAssetUrl(clean.video_url, 'video URL') : null;
+    clean.stream_type = ['mp4', 'webm', 'hls'].includes(clean.stream_type) ? clean.stream_type : 'mp4';
+    clean.difficulty = ['easy', 'medium', 'hard'].includes(clean.difficulty) ? clean.difficulty : 'medium';
+    clean.language = String(clean.language || 'English').trim().slice(0, 40) || 'English';
+    clean.duration_seconds = Math.max(0, Math.min(14400, parseInt(clean.duration_seconds, 10) || 0));
+    clean.completion_threshold_pct = Math.max(10, Math.min(100, parseInt(clean.completion_threshold_pct, 10) || 90));
+    clean.is_premium = Boolean(clean.is_premium);
+    clean.status = clean.status === 'published' ? 'published' : 'draft';
+    clean.learning_objectives = Array.isArray(clean.learning_objectives) ? clean.learning_objectives.filter(Boolean).slice(0, 20) : [];
+
+    if (clean.video_url && (!clean.video_storage_bucket || !clean.video_storage_path)) {
+      const parsed = window.StorageService?.parseStoragePath ? window.StorageService.parseStoragePath(clean.video_url) : null;
+      if (parsed && parsed.bucket === (config.STORAGE_BUCKETS?.VIDEOS || 'video-assets')) {
+        clean.video_storage_bucket = parsed.bucket;
+        clean.video_storage_path = parsed.path;
+      } else {
+        clean.video_storage_bucket = null;
+        clean.video_storage_path = null;
+      }
+    }
+
+    const subtitlesInput = Array.isArray(bundle?.subtitles) ? bundle.subtitles : [];
+    const transcriptInput = bundle?.transcript && typeof bundle.transcript === 'object' ? bundle.transcript : null;
+    const resourcesInput = Array.isArray(bundle?.resources) ? bundle.resources : [];
+
+    if (bridge.isLive()) {
+      let savedLesson;
+      if (bundle?.id) {
+        const { data, error } = await bridge.client
+          .from('video_lessons')
+          .update({ ...clean, updated_at: new Date().toISOString() })
+          .eq('id', bundle.id)
+          .select()
+          .single();
+        if (error) throw error;
+        savedLesson = data;
+      } else {
+        const { data, error } = await bridge.client
+          .from('video_lessons')
+          .insert({ ...clean, id: generateUuid() })
+          .select()
+          .single();
+        if (error) throw error;
+        savedLesson = data;
+      }
+
+      const lessonId = savedLesson.id;
+
+      // Sync subtitles cleanly
+      await bridge.client.from('video_subtitles').delete().eq('lesson_id', lessonId);
+      const validSubs = subtitlesInput
+        .filter(s => s && (s.vtt_content?.trim() || s.vtt_url?.trim()))
+        .map((s, idx) => ({
+          lesson_id: lessonId,
+          srclang: String(s.srclang || 'en').trim().toLowerCase().replace(/[^a-z-]/g, '').slice(0, 12) || 'en',
+          label: String(s.label || 'English').trim().slice(0, 60) || 'English',
+          vtt_content: s.vtt_content ? String(s.vtt_content).trim() : null,
+          vtt_url: s.vtt_url ? validateVideoAssetUrl(s.vtt_url, 'subtitle URL') : null,
+          is_default: idx === 0 || Boolean(s.is_default)
+        }));
+      if (validSubs.length) {
+        const { error: subErr } = await bridge.client.from('video_subtitles').insert(validSubs);
+        if (subErr) throw subErr;
+      }
+
+      // Sync transcript
+      if (transcriptInput && (transcriptInput.transcript_text?.trim() || (Array.isArray(transcriptInput.cues_json) && transcriptInput.cues_json.length))) {
+        const { error: trErr } = await bridge.client
+          .from('video_transcripts')
+          .upsert({
+            lesson_id: lessonId,
+            language: String(transcriptInput.language || clean.language || 'English').slice(0, 40),
+            transcript_text: String(transcriptInput.transcript_text || '').trim(),
+            cues_json: Array.isArray(transcriptInput.cues_json) ? transcriptInput.cues_json : [],
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'lesson_id' });
+        if (trErr) throw trErr;
+      } else {
+        await bridge.client.from('video_transcripts').delete().eq('lesson_id', lessonId);
+      }
+
+      // Sync linked resources & quizzes
+      await bridge.client.from('video_resources').delete().eq('lesson_id', lessonId);
+      const validLinks = resourcesInput
+        .filter(r => r && r.title && ['notes', 'short_notes', 'pyq', 'pyq_solution', 'quiz', 'external'].includes(r.link_type))
+        .map((r, idx) => ({
+          lesson_id: lessonId,
+          link_type: r.link_type,
+          resource_id: r.resource_id || null,
+          quiz_chapter_id: r.quiz_chapter_id || null,
+          title: String(r.title).trim().slice(0, 200),
+          url: r.url ? validateResourceUrlField(r.url, 'related resource URL') : null,
+          display_order: (idx + 1) * 10
+        }));
+      if (validLinks.length) {
+        const { error: vrErr } = await bridge.client.from('video_resources').insert(validLinks);
+        if (vrErr) throw vrErr;
+      }
+
+      return savedLesson;
+    }
+
+    const storageKey = config.STORAGE_KEYS.MOCK_DB_VIDEO_LESSONS || 'boardsbuddy_mock_video_lessons_v1';
+    const existing = getLocalCollection(storageKey, mockSeed.videoLessons || []);
+    const nowIso = new Date().toISOString();
+    const record = {
+      ...clean,
+      id: bundle?.id || generateUuid(),
+      subtitles: subtitlesInput,
+      transcript: transcriptInput,
+      resources: resourcesInput,
+      updated_at: nowIso,
+      created_at: bundle?.id ? (existing.find(x => x.id === bundle.id)?.created_at || nowIso) : nowIso
+    };
+    const idx = existing.findIndex(x => x.id === record.id);
+    if (idx >= 0) existing[idx] = { ...existing[idx], ...record };
+    else existing.unshift(record);
+    setLocalCollection(storageKey, existing);
+    return record;
+  }
+
+  async function replaceVideoLessonAsset(lessonId, { video_url, video_storage_bucket = null, video_storage_path = null, stream_type = 'mp4', duration_seconds = null }) {
+    if (!lessonId) throw new Error('Lesson ID is required.');
+    const safeUrl = validateVideoAssetUrl(video_url, 'video URL');
+    if (!safeUrl) throw new Error('Please provide a valid video URL or uploaded asset.');
+    if (bridge.isLive()) {
+      const updateObj = {
+        video_url: safeUrl,
+        video_storage_bucket,
+        video_storage_path,
+        stream_type: ['mp4', 'webm', 'hls'].includes(stream_type) ? stream_type : 'mp4',
+        updated_at: new Date().toISOString()
+      };
+      if (Number.isFinite(duration_seconds) && duration_seconds > 0) {
+        updateObj.duration_seconds = Math.round(duration_seconds);
+      }
+      const { data, error } = await bridge.client
+        .from('video_lessons')
+        .update(updateObj)
+        .eq('id', lessonId)
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+
+    const storageKey = config.STORAGE_KEYS.MOCK_DB_VIDEO_LESSONS || 'boardsbuddy_mock_video_lessons_v1';
+    const existing = getLocalCollection(storageKey, mockSeed.videoLessons || []);
+    const idx = existing.findIndex(x => x.id === lessonId);
+    if (idx < 0) throw new Error('Video lesson not found.');
+    existing[idx] = { ...existing[idx], video_url: safeUrl, video_storage_bucket, video_storage_path, stream_type, updated_at: new Date().toISOString() };
+    setLocalCollection(storageKey, existing);
+    return existing[idx];
+  }
+
+  async function togglePublishVideoLesson(lessonId, isPublished) {
+    const nextStatus = isPublished ? 'published' : 'draft';
+    if (bridge.isLive()) {
+      const { error } = await bridge.client
+        .from('video_lessons')
+        .update({ status: nextStatus, updated_at: new Date().toISOString() })
+        .eq('id', lessonId);
+      if (error) throw error;
+      return nextStatus;
+    }
+    const storageKey = config.STORAGE_KEYS.MOCK_DB_VIDEO_LESSONS || 'boardsbuddy_mock_video_lessons_v1';
+    const existing = getLocalCollection(storageKey, mockSeed.videoLessons || []);
+    const item = existing.find(x => x.id === lessonId);
+    if (item) {
+      item.status = nextStatus;
+      setLocalCollection(storageKey, existing);
+    }
+    return nextStatus;
+  }
+
+  async function deleteVideoLesson(lessonId) {
+    if (bridge.isLive()) {
+      const { error } = await bridge.client.from('video_lessons').delete().eq('id', lessonId);
+      if (error) throw error;
+      return true;
+    }
+    const storageKey = config.STORAGE_KEYS.MOCK_DB_VIDEO_LESSONS || 'boardsbuddy_mock_video_lessons_v1';
+    const existing = getLocalCollection(storageKey, mockSeed.videoLessons || []);
+    setLocalCollection(storageKey, existing.filter(x => x.id !== lessonId));
+    return true;
+  }
+
+  async function getStudentVideoProgressMap(userId) {
+    if (!userId) return {};
+    if (bridge.isLive()) {
+      const { data, error } = await bridge.client
+        .from('student_video_progress')
+        .select('*')
+        .eq('user_id', userId);
+      if (error) {
+        if (isVideoSchemaMissingError(error)) return {};
+        throw error;
+      }
+      const map = {};
+      (data || []).forEach(row => { map[row.lesson_id] = row; });
+      return map;
+    }
+    const key = (config.STORAGE_KEYS.MOCK_DB_VIDEO_PROGRESS || 'boardsbuddy_mock_video_progress_v1') + '_' + userId;
+    return getLocalCollection(key, {});
+  }
+
+  async function saveStudentVideoProgress({
+    lessonId,
+    lastPositionSec = 0,
+    deltaWatchedSec = 0,
+    watchedPct = 0,
+    manualCompleted = null,
+    quizScore = null,
+    isNewView = false,
+    userId = null
+  }) {
+    if (!lessonId) return null;
+    if (bridge.isLive()) {
+      const { data, error } = await bridge.client.rpc('save_student_video_progress', {
+        p_lesson_id: lessonId,
+        p_last_position_sec: Math.max(0, Math.round(lastPositionSec || 0)),
+        p_delta_watched_sec: Math.max(0, Math.min(300, Math.round(deltaWatchedSec || 0))),
+        p_watched_pct: Math.max(0, Math.min(100, Number(watchedPct || 0))),
+        p_manual_completed: manualCompleted,
+        p_quiz_score: quizScore !== null && quizScore !== undefined ? Number(quizScore) : null,
+        p_is_new_view: Boolean(isNewView)
+      });
+      if (error) throw error;
+      return data;
+    }
+
+    const uid = userId || 'demo-user';
+    const key = (config.STORAGE_KEYS.MOCK_DB_VIDEO_PROGRESS || 'boardsbuddy_mock_video_progress_v1') + '_' + uid;
+    const map = getLocalCollection(key, {});
+    const prev = map[lessonId] || {};
+    const newTotal = (prev.total_watched_sec || 0) + Math.max(0, Math.round(deltaWatchedSec || 0));
+    const newPct = Math.max(Number(prev.watched_pct || 0), Math.min(100, Number(watchedPct || 0)));
+    const newManual = manualCompleted !== null ? Boolean(manualCompleted) : Boolean(prev.manual_completed);
+    const isCompleted = manualCompleted === false
+      ? (Number(watchedPct || 0) >= 90)
+      : (newManual || Boolean(prev.is_completed) || newPct >= 90);
+    const nextRow = {
+      user_id: uid,
+      lesson_id: lessonId,
+      last_position_sec: Math.max(0, Math.round(lastPositionSec || 0)),
+      total_watched_sec: newTotal,
+      watched_pct: newPct,
+      is_completed: isCompleted,
+      manual_completed: newManual,
+      quiz_score: quizScore !== null && quizScore !== undefined ? Number(quizScore) : (prev.quiz_score ?? null),
+      last_activity_at: new Date().toISOString(),
+      completed_at: isCompleted ? (prev.completed_at || new Date().toISOString()) : null
+    };
+    map[lessonId] = nextRow;
+    setLocalCollection(key, map);
+    return nextRow;
+  }
+
+  async function getVideoAnalyticsMap() {
+    if (bridge.isLive()) {
+      const { data, error } = await bridge.client.from('video_analytics').select('*');
+      if (error) return {};
+      const map = {};
+      (data || []).forEach(r => { map[r.lesson_id] = r; });
+      return map;
+    }
+    const lessons = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_VIDEO_LESSONS || 'boardsbuddy_mock_video_lessons_v1', mockSeed.videoLessons || []);
+    const map = {};
+    lessons.forEach(l => {
+      if (l.analytics) map[l.id] = { lesson_id: l.id, ...l.analytics };
+    });
+    return map;
+  }
+
+  async function getVideoAiPrepList() {
+    if (bridge.isLive()) {
+      const { data, error } = await bridge.client
+        .from('video_ai_prep')
+        .select('*')
+        .order('updated_at', { ascending: false })
+        .limit(20);
+      if (error) {
+        if (isVideoSchemaMissingError(error)) return [];
+        throw error;
+      }
+      return data || [];
+    }
+    return getLocalCollection(config.STORAGE_KEYS.MOCK_DB_VIDEO_AI_PREP || 'boardsbuddy_mock_video_ai_prep_v1', []);
+  }
+
+  async function saveVideoAiPrep(prepData) {
+    const clean = {
+      id: prepData?.id || generateUuid(),
+      lesson_id: prepData?.lesson_id || null,
+      board_id: prepData?.board_id || null,
+      class_id: prepData?.class_id || null,
+      subject_id: prepData?.subject_id || null,
+      chapter_id: prepData?.chapter_id || null,
+      topic: String(prepData?.topic || '').trim().slice(0, 200) || 'Concept Animation Prep',
+      language: String(prepData?.language || 'English').trim().slice(0, 40),
+      script_text: String(prepData?.script_text || '').trim(),
+      storyboard_json: Array.isArray(prepData?.storyboard_json) ? prepData.storyboard_json : [],
+      voiceover_cues_json: Array.isArray(prepData?.voiceover_cues_json) ? prepData.voiceover_cues_json : [],
+      starter_vtt: String(prepData?.starter_vtt || '').trim(),
+      checklist_json: Array.isArray(prepData?.checklist_json) ? prepData.checklist_json : [],
+      human_verified: Boolean(prepData?.human_verified),
+      updated_at: new Date().toISOString()
+    };
+    if (bridge.isLive()) {
+      const { data, error } = await bridge.client
+        .from('video_ai_prep')
+        .upsert(clean)
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+    const key = config.STORAGE_KEYS.MOCK_DB_VIDEO_AI_PREP || 'boardsbuddy_mock_video_ai_prep_v1';
+    const list = getLocalCollection(key, []);
+    const idx = list.findIndex(x => x.id === clean.id);
+    if (idx >= 0) list[idx] = clean;
+    else list.unshift(clean);
+    setLocalCollection(key, list);
+    return clean;
+  }
+
+  async function deleteVideoAiPrep(prepId) {
+    if (bridge.isLive()) {
+      const { error } = await bridge.client.from('video_ai_prep').delete().eq('id', prepId);
+      if (error) throw error;
+      return true;
+    }
+    const key = config.STORAGE_KEYS.MOCK_DB_VIDEO_AI_PREP || 'boardsbuddy_mock_video_ai_prep_v1';
+    const list = getLocalCollection(key, []);
+    setLocalCollection(key, list.filter(x => x.id !== prepId));
+    return true;
+  }
+
   return {
     getBoards,
     getClasses,
@@ -2586,7 +3092,19 @@ const DbService = (function () {
     getAdminAiUsageSummary,
     saveAdminAiSettings,
     getTextbookIndexStatus,
-    saveTextbookExtract
+    saveTextbookExtract,
+    getVideoLessons,
+    getVideoLessonDetail,
+    saveVideoLessonBundle,
+    replaceVideoLessonAsset,
+    togglePublishVideoLesson,
+    deleteVideoLesson,
+    getStudentVideoProgressMap,
+    saveStudentVideoProgress,
+    getVideoAnalyticsMap,
+    getVideoAiPrepList,
+    saveVideoAiPrep,
+    deleteVideoAiPrep
   };
 })();
 

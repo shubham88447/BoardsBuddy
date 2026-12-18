@@ -14,6 +14,7 @@
     { "source": "/pyqs", "destination": "/pages/pyqs" },
     { "source": "/chapterwise-pyqs", "destination": "/pages/chapterwise-pyqs" },
     { "source": "/pyq-solutions", "destination": "/pages/pyq-solutions" },
+    { "source": "/animated-concepts", "destination": "/pages/animated-concepts" },
     { "source": "/quiz", "destination": "/pages/quiz" },
     { "source": "/bookmarks", "destination": "/pages/bookmarks" },
     { "source": "/auth", "destination": "/pages/auth" },
@@ -28,7 +29,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; manifest-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net data:; img-src 'self' https://*.supabase.co https://*.googleusercontent.com data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net; frame-src 'self' https://*.supabase.co blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://*.supabase.co https://accounts.google.com; frame-ancestors 'self'; upgrade-insecure-requests"
+          "value": "default-src 'self'; manifest-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net data:; img-src 'self' https: data: blob:; media-src 'self' https: blob:; connect-src 'self' https: wss://*.supabase.co; frame-src 'self' https://*.supabase.co blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://*.supabase.co https://accounts.google.com; frame-ancestors 'self'; upgrade-insecure-requests"
         },
         {
           "key": "Strict-Transport-Security",

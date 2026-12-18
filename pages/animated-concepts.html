@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#173B78">
+  <link rel="icon" href="../favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="../favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="../favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
+  <link rel="manifest" href="../manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="BoardsBuddy">
+  <title>Animated Concepts — Visual Video Lessons | BoardsBuddy</title>
+  <meta name="description" content="Watch animated concept video lessons aligned with board textbooks, featuring subtitles, transcripts, formulas, related notes, PYQs, and progress tracking.">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <script src="../js/theme-init.js" blocking="render"></script>
+  <link rel="expect" href="#study-nav-placeholder" blocking="render">
+
+  <link rel="stylesheet" href="../css/variables.css">
+  <link rel="stylesheet" href="../css/base.css">
+  <link rel="stylesheet" href="../css/layout.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/animated-concepts.css">
+
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
+  <script defer src="../js/mathjax-config.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js" integrity="sha384-AHAnt9ZhGeHIrydA1Kp1L7FN+2UosbF7RQg6C+9Is/a7kDpQ1684C2iH2VWil6r4" crossorigin="anonymous"></script>
+</head>
+<body>
+
+  <!-- Site Header -->
+  <header class="site-header">
+    <div class="header-container">
+      <a href="../index.html" class="brand-logo">
+        <div class="brand-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+        </div>
+        <span>BoardsBuddy</span>
+      </a>
+
+      <div class="header-actions">
+        <a href="select.html" class="board-class-pill" title="Change Board or Class">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+          <span id="header-board-class-text">Select Board &amp; Class</span>
+        </a>
+
+        <button class="header-search-btn" title="Search study materials (Ctrl + K)">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span>Search...</span>
+          <kbd class="kbd-shortcut">Ctrl K</kbd>
+        </button>
+
+        <button class="theme-toggle-btn" aria-label="Toggle theme">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+
+        <div id="header-user-actions"></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Study Navigation Tabs Bar -->
+  <div id="study-nav-placeholder"></div>
+
+  <!-- Main Content -->
+  <main class="main-container" id="main-content">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="../index.html">Home</a>
+      <span class="separator">/</span>
+      <a href="select.html">Board &amp; Class</a>
+      <span class="separator">/</span>
+      <span class="current">Animated Concepts</span>
+    </nav>
+
+    <!-- List / Browse Mode -->
+    <section id="ac-browse-view">
+      <div class="ac-hero">
+        <div>
+          <span class="ac-hero-badge">Visual Video Lessons</span>
+          <h1>Animated Concepts</h1>
+          <p>Visual board-aligned concept animations with subtitles, transcripts, formulas, related PYQs, and automatic resume tracking.</p>
+        </div>
+        <div class="ac-hero-stats">
+          <div class="ac-stat-chip">
+            <strong id="ac-stat-total">0</strong>
+            <span>Lessons</span>
+          </div>
+          <div class="ac-stat-chip">
+            <strong id="ac-stat-completed">0</strong>
+            <span>Completed</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Filter Bar -->
+      <div class="ac-filters-panel">
+        <div class="ac-filters-grid">
+          <div class="ac-filter-group">
+            <label for="ac-board-filter">Board</label>
+            <select id="ac-board-filter" class="form-select"></select>
+          </div>
+          <div class="ac-filter-group">
+            <label for="ac-class-filter">Class</label>
+            <select id="ac-class-filter" class="form-select"></select>
+          </div>
+          <div class="ac-filter-group">
+            <label for="ac-subject-filter">Subject</label>
+            <select id="ac-subject-filter" class="form-select">
+              <option value="">All Subjects</option>
+            </select>
+          </div>
+          <div class="ac-filter-group">
+            <label for="ac-chapter-filter">Chapter</label>
+            <select id="ac-chapter-filter" class="form-select">
+              <option value="">All Chapters</option>
+            </select>
+          </div>
+          <div class="ac-filter-group">
+            <label for="ac-difficulty-filter">Difficulty</label>
+            <select id="ac-difficulty-filter" class="form-select">
+              <option value="">All Levels</option>
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+          <div class="ac-filter-group">
+            <label for="ac-progress-filter">Progress</label>
+            <select id="ac-progress-filter" class="form-select">
+              <option value="">All Lessons</option>
+              <option value="resume">Unfinished / Resume</option>
+              <option value="completed">Completed</option>
+            </select>
+          </div>
+          <div class="ac-filter-group ac-search-wrap">
+            <label for="ac-search-input">Search Concepts</label>
+            <input type="search" id="ac-search-input" class="form-control" placeholder="Search topic, law, chapter, or textbook page...">
+          </div>
+        </div>
+      </div>
+
+      <!-- Continue Watching Section -->
+      <div id="ac-resume-section" class="hidden">
+        <div class="ac-section-header">
+          <h2>Continue Watching</h2>
+        </div>
+        <div id="ac-resume-strip" class="ac-resume-strip"></div>
+      </div>
+
+      <!-- All Lessons Section -->
+      <div class="ac-section-header">
+        <h2 id="ac-lessons-heading">Concept Lessons</h2>
+        <span id="ac-lessons-count" class="badge badge-secondary">Loading...</span>
+      </div>
+
+      <div id="ac-loading-state" class="chapters-grid"></div>
+      <div id="ac-empty-state" class="selection-card hidden" style="margin: 2rem auto; max-width: 600px;"></div>
+      <div id="ac-lessons-grid" class="ac-lessons-grid hidden"></div>
+    </section>
+
+    <!-- Single Lesson Player Mode -->
+    <section id="ac-lesson-view" class="ac-lesson-view hidden">
+      <div class="ac-lesson-topbar">
+        <button type="button" id="ac-back-btn" class="btn btn-sm btn-secondary">&larr; All Animated Concepts</button>
+        <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+          <span id="ac-lesson-completion-pill" class="badge badge-secondary">0% Watched</span>
+          <button type="button" id="ac-mark-complete-btn" class="btn btn-sm btn-primary">Mark as Completed</button>
+        </div>
+      </div>
+
+      <div id="ac-player-mount"></div>
+
+      <div class="ac-detail-layout">
+        <div class="ac-detail-card">
+          <div class="ac-card-badges" id="ac-detail-badges"></div>
+          <h1 id="ac-detail-title" style="font-size: 1.5rem; margin-bottom: 0.45rem;">Lesson Title</h1>
+          <p id="ac-detail-desc" style="color: var(--text-secondary); margin-bottom: 1rem;"></p>
+
+          <div class="ac-tabs-nav" role="tablist" aria-label="Lesson study details">
+            <button type="button" class="ac-tab-btn" role="tab" id="tab-btn-overview" aria-selected="true" aria-controls="panel-overview" data-ac-tab="overview">Overview &amp; Formulas</button>
+            <button type="button" class="ac-tab-btn" role="tab" id="tab-btn-transcript" aria-selected="false" aria-controls="panel-transcript" data-ac-tab="transcript">Transcript</button>
+            <button type="button" class="ac-tab-btn" role="tab" id="tab-btn-resources" aria-selected="false" aria-controls="panel-resources" data-ac-tab="resources">Notes, PYQs &amp; Practice</button>
+          </div>
+
+          <div id="panel-overview" role="tabpanel" aria-labelledby="tab-btn-overview">
+            <h2 style="font-size: 1.05rem; margin-bottom: 0.4rem;">Learning Objectives</h2>
+            <ul id="ac-detail-objectives" class="ac-objectives-list"></ul>
+
+            <h2 style="font-size: 1.05rem; margin-top: 1.1rem; margin-bottom: 0.4rem;">Important Formulas &amp; Definitions</h2>
+            <div id="ac-detail-formulas" class="ac-formulas-box"></div>
+
+            <div style="margin-top: 1rem; font-size: 0.86rem; color: var(--text-muted);">
+              <strong>Textbook Reference:</strong> <span id="ac-detail-refs">Not specified</span>
+            </div>
+          </div>
+
+          <div id="panel-transcript" role="tabpanel" aria-labelledby="tab-btn-transcript" class="hidden">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.85rem; flex-wrap: wrap;">
+              <h2 style="font-size: 1.05rem; margin: 0;">Lesson Transcript</h2>
+              <input type="search" id="ac-transcript-search" class="form-control" style="max-width: 260px;" placeholder="Filter transcript...">
+            </div>
+            <div id="ac-transcript-body"></div>
+          </div>
+
+          <div id="panel-resources" role="tabpanel" aria-labelledby="tab-btn-resources" class="hidden">
+            <h2 style="font-size: 1.05rem; margin-bottom: 0.65rem;">Related Notes &amp; PYQs</h2>
+            <div id="ac-related-links"></div>
+
+            <div class="ac-practice-box">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem;">
+                <h2 style="font-size: 1.05rem; margin: 0;">Practice Questions</h2>
+                <a id="ac-open-full-quiz-btn" href="quiz.html" class="btn btn-sm btn-outline">Open Full Chapter Quiz &rarr;</a>
+              </div>
+              <div id="ac-inline-practice-container"></div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="ac-detail-card" aria-label="Lesson progress summary">
+          <h2 style="font-size: 1.05rem; margin-bottom: 0.75rem;">Your Lesson Progress</h2>
+          <div style="font-size: 0.85rem; color: var(--text-secondary); display: flex; flex-direction: column; gap: 0.55rem;">
+            <div><strong>Watch Progress:</strong> <span id="ac-aside-pct">0%</span></div>
+            <div><strong>Total Watched:</strong> <span id="ac-aside-watched">00:00</span></div>
+            <div><strong>Completion Rule:</strong> <span id="ac-aside-threshold">90% watched or manual mark</span></div>
+            <div><strong>Practice Score:</strong> <span id="ac-aside-quiz">Not attempted</span></div>
+            <div><strong>Last Activity:</strong> <span id="ac-aside-last">Just now</span></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-container">
+      <div class="footer-brand">
+        <a href="../index.html" class="brand-logo">
+          <div class="brand-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+          </div>
+          <span>BoardsBuddy</span>
+        </a>
+        <p>Your trusted companion for multi-board school exam preparation.</p>
+      </div>
+
+      <div class="footer-col">
+        <h4>Study Resources</h4>
+        <ul class="footer-links">
+          <li><a href="textbooks.html">Textbooks</a></li>
+          <li><a href="notes.html">Notes</a></li>
+          <li><a href="short-notes.html">Short Notes</a></li>
+          <li><a href="pyqs.html">PYQs</a></li>
+          <li><a href="chapterwise-pyqs.html">Chapterwise PYQs</a></li>
+          <li><a href="pyq-solutions.html">PYQ Solutions</a></li>
+          <li><a href="animated-concepts.html">Animated Concepts</a></li>
+          <li><a href="quiz.html">Quiz</a></li>
+          <li><a href="bookmarks.html">Bookmarks</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4>About &amp; Legal</h4>
+        <ul class="footer-links">
+          <li><a href="privacy-policy.html">Privacy Policy</a></li>
+          <li><a href="about-us.html">About Us</a></li>
+          <li><a href="terms-and-conditions.html">Terms and Conditions</a></li>
+          <li><a href="contact-us.html">Contact Us</a></li>
+          <li><a href="returns-refunds.html">Returns & Refunds</a></li>
+          <li><a href="dmca-copyright.html">DMCA & Copyright</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-bottom">
+      <div>&copy; 2026 BoardsBuddy. All rights reserved. Helping students prepare confidently for board examinations.</div>
+    </div>
+  </footer>
+
+  <script defer src="../js/config.js"></script>
+  <script defer src="../js/data/mock-seed.js"></script>
+  <script defer src="../js/supabase-client.js"></script>
+  <script defer src="../js/services/auth.js"></script>
+  <script defer src="../js/services/db.js"></script>
+  <script defer src="../js/services/storage.js"></script>
+  <script defer src="../js/utils/ui.js"></script>
+  <script defer src="../js/utils/video-player.js"></script>
+  <script defer src="../js/pages/animated-concepts.js"></script>
+</body>
+</html>

@@ -10,8 +10,10 @@ const StorageService = (function () {
   const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
   const MAX_THUMBNAIL_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
   const MAX_AVATAR_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB
+  const MAX_VIDEO_SIZE_BYTES = 20 * 1024 * 1024; // 20 MB cap for Supabase video-assets to protect free-tier storage/egress
   const ALLOWED_PDF_MIME_TYPES = ['application/pdf'];
   const ALLOWED_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+  const ALLOWED_VIDEO_MIME_TYPES = ['video/mp4', 'video/webm'];
   const PRIVATE_SIGNED_URL_TTL_SECONDS = 300; // 5 minutes
 
   function getBridge() {
@@ -28,7 +30,8 @@ const StorageService = (function () {
       PUBLIC_MATERIALS: b.PUBLIC_MATERIALS || 'public-materials',
       MATERIALS: b.MATERIALS || 'study-materials',
       THUMBNAILS: b.THUMBNAILS || 'chapter-thumbnails',
-      AVATARS: b.AVATARS || 'avatars'
+      AVATARS: b.AVATARS || 'avatars',
+      VIDEOS: b.VIDEOS || 'video-assets'
     };
   }
 
@@ -59,6 +62,11 @@ const StorageService = (function () {
     return bucketName === buckets.THUMBNAILS || bucketName === buckets.AVATARS;
   }
 
+  function isVideoBucket(bucketName) {
+    const buckets = getBuckets();
+    return bucketName === buckets.VIDEOS;
+  }
+
   function safeHttpUrl(rawUrl) {
     if (window.UI && typeof window.UI.safeHttpUrl === 'function') {
       return window.UI.safeHttpUrl(rawUrl);
@@ -85,9 +93,10 @@ const StorageService = (function () {
 
     const buckets = getBuckets();
     const imageBucket = isImageBucket(options.bucketName);
+    const videoBucket = isVideoBucket(options.bucketName);
     const defaultImageLimit = options.bucketName === buckets.AVATARS ? MAX_AVATAR_SIZE_BYTES : MAX_THUMBNAIL_SIZE_BYTES;
-    const maxBytes = options.maxBytes || (imageBucket ? defaultImageLimit : MAX_FILE_SIZE_BYTES);
-    const allowedMimeTypes = options.allowedMimeTypes || (imageBucket ? ALLOWED_IMAGE_MIME_TYPES : ALLOWED_PDF_MIME_TYPES);
+    const maxBytes = options.maxBytes || (imageBucket ? defaultImageLimit : (videoBucket ? MAX_VIDEO_SIZE_BYTES : MAX_FILE_SIZE_BYTES));
+    const allowedMimeTypes = options.allowedMimeTypes || (imageBucket ? ALLOWED_IMAGE_MIME_TYPES : (videoBucket ? ALLOWED_VIDEO_MIME_TYPES : ALLOWED_PDF_MIME_TYPES));
 
     if (typeof file.size !== 'number' || file.size <= 0) {
       throw new Error('Selected file is empty or corrupted.');
@@ -106,6 +115,11 @@ const StorageService = (function () {
       const validImageExt = /\.(png|jpe?g|webp)$/i.test(fileName);
       if (!allowedMimeTypes.includes(fileType) && !validImageExt) {
         throw new Error('Only PNG, JPEG, and WEBP image files are permitted.');
+      }
+    } else if (videoBucket) {
+      const validVideoExt = /\.(mp4|m4v|webm)$/i.test(fileName);
+      if (!allowedMimeTypes.includes(fileType) && !validVideoExt) {
+        throw new Error('Only compressed MP4 (.mp4) or WebM (.webm) video files are permitted.');
       }
     } else {
       const validPdfExt = fileName.endsWith('.pdf');
@@ -145,6 +159,7 @@ const StorageService = (function () {
     }
 
     const imageBucket = isImageBucket(options.bucketName);
+    const videoBucket = isVideoBucket(options.bucketName);
 
     if (imageBucket) {
       const isPng = bytes.length >= 8 &&
@@ -159,6 +174,17 @@ const StorageService = (function () {
         throw new Error('Invalid image file signature. Only authentic PNG, JPEG, or WEBP files are allowed.');
       }
       return isPng ? 'image/png' : (isJpeg ? 'image/jpeg' : 'image/webp');
+    }
+
+    if (videoBucket) {
+      const isMp4 = bytes.length >= 8 &&
+        bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70; // 'ftyp'
+      const isWebm = bytes.length >= 4 &&
+        bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3; // EBML
+      if (!isMp4 && !isWebm) {
+        throw new Error('Invalid video file signature. Only authentic MP4 or WebM video files are allowed.');
+      }
+      return isMp4 ? 'video/mp4' : 'video/webm';
     }
 
     // Check PDF magic bytes (%PDF-) allowing at most tiny leading UTF-8 BOM (EF BB BF)
@@ -298,14 +324,21 @@ const StorageService = (function () {
     if (!inputOrResource) return null;
 
     if (typeof inputOrResource === 'object') {
+      if (inputOrResource.video_storage_bucket && inputOrResource.video_storage_path) {
+        return {
+          bucket: String(inputOrResource.video_storage_bucket).trim(),
+          path: String(inputOrResource.video_storage_path).replace(/^\/+/, '')
+        };
+      }
       if (inputOrResource.storage_bucket && inputOrResource.storage_path) {
         return {
           bucket: String(inputOrResource.storage_bucket).trim(),
           path: String(inputOrResource.storage_path).replace(/^\/+/, '')
         };
       }
-      if (!inputOrResource.file_url) return null;
-      return parseStoragePath(inputOrResource.file_url);
+      const refUrl = inputOrResource.file_url || inputOrResource.video_url;
+      if (!refUrl) return null;
+      return parseStoragePath(refUrl);
     }
 
     if (typeof inputOrResource !== 'string') return null;
@@ -717,6 +750,44 @@ const StorageService = (function () {
     };
   }
 
+  async function getVideoSource(lesson) {
+    if (!lesson) throw new Error('No video lesson specified.');
+    const storageLoc = parseStoragePath(lesson);
+    const b = getBridge();
+    const rawUrl = String(lesson.video_url || '').trim();
+
+    if (storageLoc) {
+      if (b && b.isLive()) {
+        const user = window.AuthService ? await window.AuthService.getCurrentUser() : null;
+        if (!user) {
+          throw new Error('Authentication required to play protected video lessons.');
+        }
+        const signed = await getSignedUrl(storageLoc.bucket, storageLoc.path, 900);
+        return {
+          type: lesson.stream_type || (storageLoc.path.endsWith('.webm') ? 'webm' : 'mp4'),
+          url: signed,
+          isStorage: true
+        };
+      }
+      throw new Error('Demo mode does not stream binary Supabase video assets.');
+    }
+
+    const safe = safeHttpUrl(rawUrl);
+    if (!safe) {
+      throw new Error('No valid video URL is attached to this lesson.');
+    }
+    const lower = safe.split('?')[0].toLowerCase();
+    const detectedType = (lesson.stream_type === 'hls' || lower.endsWith('.m3u8'))
+      ? 'hls'
+      : (lesson.stream_type === 'webm' || lower.endsWith('.webm') ? 'webm' : 'mp4');
+
+    return {
+      type: detectedType,
+      url: safe,
+      isStorage: false
+    };
+  }
+
   /**
    * Delete file from storage.
    */
@@ -742,6 +813,7 @@ const StorageService = (function () {
     isExternalUrl,
     parseStoragePath,
     getPdfSource,
+    getVideoSource,
     downloadResourcePdf,
     uploadFile,
     uploadStudentAvatar,

@@ -65,7 +65,7 @@ function isSensitiveOrDynamicPath(url) {
   const p = url.pathname;
   if (p.startsWith('/api/') || p.startsWith('/admin')) return true;
   if (p.includes('auth')) return true;
-  if (p.endsWith('.pdf')) return true;
+  if (p.endsWith('.pdf') || p.endsWith('.mp4') || p.endsWith('.webm') || p.endsWith('.m3u8')) return true;
   if (url.searchParams.has('code') || url.searchParams.has('access_token') || url.searchParams.has('token')) {
     return true;
   }

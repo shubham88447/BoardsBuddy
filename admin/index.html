@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="../css/layout.css?v=20261218">
   <link rel="stylesheet" href="../css/components.css?v=20261218">
   <link rel="stylesheet" href="../css/admin.css?v=20261218">
+  <link rel="stylesheet" href="../css/animated-concepts.css?v=20261218">
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
   <script defer src="../js/mathjax-config.js"></script>
@@ -70,6 +71,11 @@
       <button class="admin-nav-item" data-tab="content">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
         <span>Content Manager</span>
+      </button>
+
+      <button class="admin-nav-item" data-tab="videos">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2.5"/><polygon points="10 8 15.5 11 10 14 10 8" fill="currentColor" stroke="none"/><line x1="8" y1="21" x2="16" y2="21"/></svg>
+        <span>Animated Videos</span>
       </button>
 
       <button class="admin-nav-item" data-tab="quiz">
@@ -831,6 +837,79 @@
         </div>
       </section>
 
+      <!-- =====================================================================
+           TAB 10b: Animated Video Lessons Manager & AI Prep Studio
+           ===================================================================== -->
+      <section id="tab-videos" class="admin-tab-pane">
+        <div id="admin-videos-schema-alert" class="admin-info-banner" style="display:none;background:rgba(245,158,11,0.12);border-color:var(--warning-500);margin-bottom:1.25rem;padding:1rem;border-radius:var(--radius-md);border:1px solid var(--warning-500);">
+          <strong>Database Migration Required:</strong> Run <code>supabase/migrations/20261218100000_animated_video_lessons.sql</code> in Supabase Dashboard &rarr; SQL Editor to enable live Animated Video tables, progress tracking, and analytics.
+        </div>
+
+        <div class="admin-table-card" style="margin-bottom:1.5rem;">
+          <div class="admin-table-header" style="flex-wrap:wrap;gap:0.75rem;">
+            <div>
+              <h2 style="margin-bottom:0.2rem;">Animated Concept Video Lessons</h2>
+              <span id="admin-videos-count-badge" class="badge badge-secondary">0 Lessons</span>
+            </div>
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+              <button type="button" id="admin-open-video-prep-btn" class="btn btn-secondary">AI Video Prep Studio</button>
+              <button type="button" id="admin-add-video-btn" class="btn btn-primary">+ Add Video Lesson</button>
+            </div>
+          </div>
+
+          <div style="padding:0.9rem 1.25rem;border-bottom:1px solid var(--border-subtle);display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.75rem;">
+            <select id="admin-video-board-filter" class="form-select" aria-label="Filter videos by board"><option value="">All Boards</option></select>
+            <select id="admin-video-class-filter" class="form-select" aria-label="Filter videos by class"><option value="">All Classes</option></select>
+            <select id="admin-video-subject-filter" class="form-select" aria-label="Filter videos by subject"><option value="">All Subjects</option></select>
+            <select id="admin-video-status-filter" class="form-select" aria-label="Filter videos by status">
+              <option value="">All Statuses</option>
+              <option value="published">Published</option>
+              <option value="draft">Draft</option>
+            </select>
+            <input type="search" id="admin-video-search-input" class="form-control" placeholder="Search video title...">
+          </div>
+
+          <div style="overflow-x:auto;">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Lesson &amp; Source</th>
+                  <th>Curriculum</th>
+                  <th>Details</th>
+                  <th>Analytics</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admin-videos-tbody">
+                <tr><td colspan="6" class="text-center text-muted" style="padding:2rem;">Select this tab to load video lessons.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="admin-table-card">
+          <div class="admin-table-header">
+            <h2>Saved AI Video Prep Drafts (Human Review Required Before Publishing)</h2>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Concept Topic</th>
+                  <th>Language</th>
+                  <th>Review State</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admin-video-prep-history-tbody">
+                <tr><td colspan="4" class="text-center text-muted" style="padding:1rem;">No saved AI prep drafts yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
     </div>
   </main>
 
@@ -1511,6 +1590,317 @@
     </form>
   </dialog>
 
+  <!-- =====================================================================
+       MODAL 7: Animated Video Lesson Editor Dialog
+       ===================================================================== -->
+  <dialog id="video-lesson-modal" class="modal" aria-labelledby="video-lesson-modal-title" style="max-width: 820px;">
+    <div class="modal-header">
+      <h1 id="video-lesson-modal-title" style="font-size:1.15rem;margin:0;">Create Animated Video Lesson</h1>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="video-lesson-modal" aria-label="Close modal">&times;</button>
+    </div>
+    <form id="video-lesson-form">
+      <input type="hidden" id="vid-edit-id">
+      <div class="modal-body" style="max-height:74vh;overflow-y:auto;">
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="vid-board-select" class="form-label">Board *</label>
+            <select id="vid-board-select" class="form-select" required></select>
+          </div>
+          <div class="form-group">
+            <label for="vid-class-select" class="form-label">Class *</label>
+            <select id="vid-class-select" class="form-select" required></select>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="vid-subject-select" class="form-label">Subject *</label>
+            <select id="vid-subject-select" class="form-select" required></select>
+          </div>
+          <div class="form-group">
+            <label for="vid-chapter-select" class="form-label">Chapter *</label>
+            <select id="vid-chapter-select" class="form-select" required></select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="vid-title-input" class="form-label">Lesson Title *</label>
+          <input type="text" id="vid-title-input" class="form-control" required maxlength="200" placeholder="e.g. Kepler's Three Laws Visualized">
+        </div>
+        <div class="form-group">
+          <label for="vid-desc-input" class="form-label">Concept Description</label>
+          <textarea id="vid-desc-input" class="form-control" rows="2" placeholder="Clear student summary of what this animation explains..."></textarea>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="vid-video-url-input" class="form-label">Hosted Video URL (.mp4 / .webm / .m3u8) or Upload Clip</label>
+            <input type="text" id="vid-video-url-input" class="form-control" placeholder="https://cdn.example.com/lesson.mp4 or .m3u8">
+            <div style="display:flex;align-items:center;gap:0.5rem;margin-top:0.4rem;flex-wrap:wrap;">
+              <input type="file" id="vid-video-file-input" accept="video/mp4,video/webm" style="display:none;">
+              <button type="button" class="btn btn-sm btn-outline" data-trigger-click="vid-video-file-input">Upload Small Clip (&le;20 MB)</button>
+              <span class="form-hint" style="margin:0;">Prefer external CDN/HLS for large videos to save Supabase bandwidth.</span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="vid-thumb-url-input" class="form-label">Thumbnail Image URL or Upload</label>
+            <input type="text" id="vid-thumb-url-input" class="form-control" placeholder="https://... or upload PNG/JPEG/WEBP">
+            <div style="display:flex;align-items:center;gap:0.5rem;margin-top:0.4rem;">
+              <input type="file" id="vid-thumb-file-input" accept="image/png,image/jpeg,image/webp" style="display:none;">
+              <button type="button" class="btn btn-sm btn-outline" data-trigger-click="vid-thumb-file-input">Upload Thumbnail (&le;5 MB)</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0.85rem;">
+          <div class="form-group">
+            <label for="vid-stream-type-select" class="form-label">Format</label>
+            <select id="vid-stream-type-select" class="form-select">
+              <option value="mp4">MP4</option>
+              <option value="webm">WebM</option>
+              <option value="hls">HLS (.m3u8)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="vid-duration-input" class="form-label">Duration (sec)</label>
+            <input type="number" id="vid-duration-input" class="form-control" min="0" max="14400" value="240">
+          </div>
+          <div class="form-group">
+            <label for="vid-language-input" class="form-label">Language</label>
+            <input type="text" id="vid-language-input" class="form-control" value="English" maxlength="40">
+          </div>
+          <div class="form-group">
+            <label for="vid-difficulty-select" class="form-label">Difficulty</label>
+            <select id="vid-difficulty-select" class="form-select">
+              <option value="easy">Easy</option>
+              <option value="medium" selected>Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="vid-threshold-input" class="form-label">Complete %</label>
+            <input type="number" id="vid-threshold-input" class="form-control" min="10" max="100" value="90">
+          </div>
+          <div class="form-group">
+            <label for="vid-status-select" class="form-label">Status</label>
+            <select id="vid-status-select" class="form-select">
+              <option value="draft">Draft (Hidden)</option>
+              <option value="published">Published</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group" style="padding:0.65rem 0.85rem;border-radius:var(--radius-md);background:var(--bg-surface-muted);border:1px solid var(--border-subtle);">
+          <label style="display:flex;align-items:center;gap:0.5rem;font-weight:600;cursor:pointer;">
+            <input type="checkbox" id="vid-premium-checkbox">
+            <span>Premium / BoardsBuddy Plus Lesson (requires entitlement in RLS)</span>
+          </label>
+          <span class="form-hint">Security note: Unlisted external video URLs are not truly private. Use Supabase private <code>video-assets</code> or signed CDN tokens for paid premium videos.</span>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="vid-objectives-input" class="form-label">Learning Objectives (one per line)</label>
+            <textarea id="vid-objectives-input" class="form-control" rows="3" placeholder="Objective 1&#10;Objective 2"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="vid-formulas-input" class="form-label">Important Formulas &amp; Definitions (Markdown/LaTeX)</label>
+            <textarea id="vid-formulas-input" class="form-control" rows="3" placeholder="$$F = G\frac{m_1 m_2}{d^2}$$"></textarea>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="vid-refs-input" class="form-label">Textbook Page References</label>
+          <input type="text" id="vid-refs-input" class="form-control" placeholder="e.g. Science Part 1 • Ch. 1 Gravitation, pp. 3–5">
+        </div>
+
+        <div style="border-top:1px solid var(--border-subtle);padding-top:0.85rem;margin-top:0.5rem;">
+          <h2 style="font-size:0.95rem;margin-bottom:0.5rem;">Subtitles (WebVTT) &amp; Transcript</h2>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="vid-sub-lang-input" class="form-label">Subtitle Lang Code</label>
+              <input type="text" id="vid-sub-lang-input" class="form-control" value="en" placeholder="en, hi, mr">
+            </div>
+            <div class="form-group">
+              <label for="vid-sub-label-input" class="form-label">Subtitle Label</label>
+              <input type="text" id="vid-sub-label-input" class="form-control" value="English">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="vid-sub-vtt-input" class="form-label">WebVTT Captions Content</label>
+            <textarea id="vid-sub-vtt-input" class="form-control" rows="3" placeholder="WEBVTT&#10;&#10;00:00.000 --> 00:05.000&#10;Caption line..."></textarea>
+            <input type="file" id="vid-sub-file-input" accept=".vtt,text/vtt" style="display:none;">
+            <button type="button" class="btn btn-sm btn-ghost" style="margin-top:0.35rem;" data-trigger-click="vid-sub-file-input">Load .vtt File</button>
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="vid-transcript-input" class="form-label">Full Transcript</label>
+              <textarea id="vid-transcript-input" class="form-control" rows="3" placeholder="Full spoken lesson transcript..."></textarea>
+            </div>
+            <div class="form-group">
+              <label for="vid-cues-input" class="form-label">Timestamped Cues (MM:SS | text per line)</label>
+              <textarea id="vid-cues-input" class="form-control" rows="3" placeholder="00:00 | Introduction&#10;00:35 | Key derivation"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div style="border-top:1px solid var(--border-subtle);padding-top:0.85rem;margin-top:0.5rem;">
+          <h2 style="font-size:0.95rem;margin-bottom:0.5rem;">Related Notes, PYQs &amp; Practice Quiz</h2>
+          <label style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;font-weight:600;cursor:pointer;">
+            <input type="checkbox" id="vid-link-chapter-quiz" checked>
+            <span>Include Chapter Practice Quiz Link</span>
+          </label>
+          <div id="vid-related-resources-box" style="max-height:140px;overflow-y:auto;padding:0.5rem;border:1px solid var(--border-subtle);border-radius:var(--radius-md);background:var(--bg-body);"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="video-lesson-modal">Cancel</button>
+        <button type="submit" id="save-video-lesson-btn" class="btn btn-primary">Save Lesson</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =====================================================================
+       MODAL 8: Replace Video Asset (Preserves Lesson ID & Student Progress)
+       ===================================================================== -->
+  <dialog id="video-replace-modal" class="modal" aria-labelledby="video-replace-title" style="max-width:520px;">
+    <div class="modal-header">
+      <h1 id="video-replace-title" style="font-size:1.1rem;margin:0;">Replace Video Asset</h1>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="video-replace-modal" aria-label="Close modal">&times;</button>
+    </div>
+    <form id="video-replace-form">
+      <input type="hidden" id="vid-replace-lesson-id">
+      <div class="modal-body">
+        <p style="font-size:0.88rem;margin-bottom:0.75rem;">Lesson: <strong id="vid-replace-lesson-name"></strong> (ID &amp; student watch progress will be preserved.)</p>
+        <div class="form-group">
+          <label for="vid-replace-url-input" class="form-label">New Video URL or Storage Path *</label>
+          <input type="text" id="vid-replace-url-input" class="form-control" required>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="vid-replace-stream-select" class="form-label">Stream Format</label>
+            <select id="vid-replace-stream-select" class="form-select">
+              <option value="mp4">MP4</option>
+              <option value="webm">WebM</option>
+              <option value="hls">HLS (.m3u8)</option>
+            </select>
+          </div>
+          <div class="form-group" style="display:flex;align-items:flex-end;">
+            <input type="file" id="vid-replace-file-input" accept="video/mp4,video/webm" style="display:none;">
+            <button type="button" class="btn btn-sm btn-outline" data-trigger-click="vid-replace-file-input">Upload New Clip (&le;20 MB)</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="video-replace-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Replacement Asset</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =====================================================================
+       MODAL 9: Admin Video Player Preview Dialog
+       ===================================================================== -->
+  <dialog id="video-preview-modal" class="modal" aria-labelledby="admin-video-preview-title" style="max-width:860px;">
+    <div class="modal-header">
+      <h1 id="admin-video-preview-title" style="font-size:1.1rem;margin:0;">Preview Video Lesson</h1>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="video-preview-modal" aria-label="Close modal">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div id="admin-video-preview-mount"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" data-close-dialog="video-preview-modal">Close Preview</button>
+    </div>
+  </dialog>
+
+  <!-- =====================================================================
+       MODAL 10: Admin-Only AI Video Production Prep Studio
+       ===================================================================== -->
+  <dialog id="video-ai-prep-modal" class="modal" aria-labelledby="video-ai-prep-title" style="max-width:780px;">
+    <div class="modal-header">
+      <h1 id="video-ai-prep-title" style="font-size:1.15rem;margin:0;">AI Video Production Prep Studio (Admin Draft Helper)</h1>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="video-ai-prep-modal" aria-label="Close modal">&times;</button>
+    </div>
+    <form id="video-ai-prep-form">
+      <div class="modal-body" style="max-height:74vh;overflow-y:auto;">
+        <p class="form-hint" style="margin-bottom:0.85rem;">Generates draft script, storyboard scenes, voiceover cues, and starter WebVTT captions using free-tier Gemini text generation. Lessons always start as <strong>Draft</strong> for human verification before publishing.</p>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="prep-board-select" class="form-label">Board</label>
+            <select id="prep-board-select" class="form-select"></select>
+          </div>
+          <div class="form-group">
+            <label for="prep-class-select" class="form-label">Class</label>
+            <select id="prep-class-select" class="form-select"></select>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="prep-subject-select" class="form-label">Subject</label>
+            <select id="prep-subject-select" class="form-select"></select>
+          </div>
+          <div class="form-group">
+            <label for="prep-chapter-select" class="form-label">Chapter</label>
+            <select id="prep-chapter-select" class="form-select"></select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="prep-topic-input" class="form-label">Concept Topic *</label>
+          <input type="text" id="prep-topic-input" class="form-control" required placeholder="e.g. Refraction of light through glass prism">
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0.75rem;">
+          <div class="form-group">
+            <label for="prep-language-input" class="form-label">Language</label>
+            <input type="text" id="prep-language-input" class="form-control" value="English">
+          </div>
+          <div class="form-group">
+            <label for="prep-difficulty-select" class="form-label">Difficulty</label>
+            <select id="prep-difficulty-select" class="form-select">
+              <option value="easy">Easy</option>
+              <option value="medium" selected>Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="prep-minutes-input" class="form-label">Target Minutes</label>
+            <input type="number" id="prep-minutes-input" class="form-control" min="1" max="15" value="4">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="prep-notes-input" class="form-label">Animation Focus Notes</label>
+          <input type="text" id="prep-notes-input" class="form-control" placeholder="e.g. Show step-by-step ray bending & textbook diagram labels">
+        </div>
+        <button type="submit" id="prep-generate-btn" class="btn btn-primary">Generate Script, Storyboard &amp; VTT</button>
+
+        <div id="prep-output-box" class="hidden" style="margin-top:1.15rem;border-top:1px solid var(--border-subtle);padding-top:1rem;">
+          <div class="form-group">
+            <label for="prep-script-out" class="form-label">Draft Narration Script (Editable)</label>
+            <textarea id="prep-script-out" class="form-control" rows="4"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="prep-vtt-out" class="form-label">Starter WebVTT Captions</label>
+            <textarea id="prep-vtt-out" class="form-control" rows="3"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="prep-storyboard-out" class="form-label">Storyboard Scenes (JSON Preview)</label>
+            <pre id="prep-storyboard-out" style="max-height:160px;overflow:auto;padding:0.75rem;border-radius:var(--radius-md);background:var(--bg-body);border:1px solid var(--border-subtle);font-size:0.78rem;"></pre>
+          </div>
+          <label style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.75rem;font-weight:600;cursor:pointer;">
+            <input type="checkbox" id="prep-verified-checkbox">
+            <span>I have reviewed and verified script accuracy against the official textbook</span>
+          </label>
+          <div style="display:flex;gap:0.65rem;flex-wrap:wrap;">
+            <button type="button" id="prep-save-draft-btn" class="btn btn-secondary btn-sm">Save Prep Kit</button>
+            <button type="button" id="prep-use-in-lesson-btn" class="btn btn-primary btn-sm">Use in New Lesson Draft &rarr;</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="video-ai-prep-modal">Close</button>
+      </div>
+    </form>
+  </dialog>
+
   <script defer src="../js/config.js?v=20261218"></script>
   <script defer src="../js/data/mock-seed.js?v=20261218"></script>
   <script defer src="../js/supabase-client.js?v=20261218"></script>
@@ -1519,6 +1909,8 @@
   <script defer src="../js/services/storage.js?v=20261218"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
   <script defer src="../js/utils/ui.js?v=20261220"></script>
+  <script defer src="../js/utils/video-player.js?v=20261218"></script>
+  <script defer src="../js/utils/admin-videos.js?v=20261218"></script>
   <script defer src="../js/pages/admin.js?v=20261221"></script>
 </body>
 </html>

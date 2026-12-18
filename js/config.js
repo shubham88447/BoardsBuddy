@@ -21,7 +21,8 @@ const CONFIG = {
     PUBLIC_MATERIALS: 'public-materials',
     MATERIALS: 'study-materials',
     THUMBNAILS: 'chapter-thumbnails',
-    AVATARS: 'avatars'
+    AVATARS: 'avatars',
+    VIDEOS: 'video-assets'
   },
 
   // Default App Settings
@@ -51,7 +52,10 @@ const CONFIG = {
     MOCK_DB_QUIZ_ATTEMPTS: 'boardsbuddy_mock_quiz_attempts_v1',
     MOCK_DB_CONTACT_MESSAGES: 'boardsbuddy_mock_contact_messages_v1',
     MOCK_DB_STUDY_TABS: 'boardsbuddy_mock_study_tabs_v1',
-    MOCK_DB_AI_SETTINGS: 'boardsbuddy_mock_ai_settings_v1'
+    MOCK_DB_AI_SETTINGS: 'boardsbuddy_mock_ai_settings_v1',
+    MOCK_DB_VIDEO_LESSONS: 'boardsbuddy_mock_video_lessons_v1',
+    MOCK_DB_VIDEO_PROGRESS: 'boardsbuddy_mock_video_progress_v1',
+    MOCK_DB_VIDEO_AI_PREP: 'boardsbuddy_mock_video_ai_prep_v1'
   }
 };
 

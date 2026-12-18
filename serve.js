@@ -29,6 +29,10 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.pdf': 'application/pdf',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.m3u8': 'application/vnd.apple.mpegurl',
+  '.vtt': 'text/vtt; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8'
 };
 
@@ -64,10 +68,10 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Route local /api/ai-assistant requests to the serverless handler during local dev
-  if (pathname === '/api/ai-assistant') {
+  // Route local /api/* requests to serverless handlers during local dev
+  if (pathname === '/api/ai-assistant' || pathname === '/api/ai-video-prep') {
     try {
-      const handler = require('./api/ai-assistant');
+      const handler = require(pathname === '/api/ai-video-prep' ? './api/ai-video-prep' : './api/ai-assistant');
       await handler(req, res);
     } catch (apiErr) {
       res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });

@@ -155,6 +155,13 @@ const Admin = (function () {
     await loadOverview();
     setupModalsAndEvents();
     bindDelegatedUiActions();
+    window.AdminVideos?.init({
+      getBoards: () => cachedBoards,
+      getClasses: () => cachedClasses,
+      getSubjects: () => cachedSubjects,
+      getChapters: () => cachedChapters,
+      syncCascadeSelects
+    });
   }
 
   function bindDelegatedUiActions() {
@@ -364,6 +371,7 @@ const Admin = (function () {
       subjects: 'Manage Subjects',
       chapters: 'Manage Chapters',
       content: 'Content Manager',
+      videos: 'Animated Video Lessons Manager',
       quiz: 'Quiz Question Bank Management',
       messages: 'Student Messages & Support Inbox',
       'study-tabs': 'Manage Study Tabs',
@@ -378,6 +386,7 @@ const Admin = (function () {
     if (tabKey === 'subjects') loadSubjects();
     if (tabKey === 'chapters') loadChapters();
     if (tabKey === 'content') loadContent();
+    if (tabKey === 'videos') window.AdminVideos?.load();
     if (tabKey === 'quiz') loadQuizQuestions();
     if (tabKey === 'messages') loadContactMessages();
     if (tabKey === 'study-tabs') loadStudyTabs();

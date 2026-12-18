@@ -1035,11 +1035,113 @@ const MOCK_QUIZ_QUESTIONS = [
   }
 ];
 
+const MOCK_VIDEO_LESSONS = [
+  {
+    id: 'vl-101',
+    board_id: '11111111-1111-1111-1111-111111111111',
+    class_id: '33333333-3333-3333-3333-333333333333',
+    subject_id: 'a3333333-3333-3333-3333-333333333333',
+    chapter_id: 'c3010000-0000-0000-0000-000000000001',
+    title: "Kepler's Three Laws of Planetary Motion — Visual Orbit Animation",
+    description: 'Understand elliptical orbits with the Sun at one focus, equal areas swept in equal time intervals, and the T^2 proportional to r^3 relation step by step.',
+    thumbnail_url: '',
+    video_url: '',
+    stream_type: 'mp4',
+    duration_seconds: 265,
+    language: 'English',
+    difficulty: 'medium',
+    learning_objectives: [
+      'State Kepler’s First, Second, and Third Laws accurately as written in the textbook.',
+      'Visualize why a planet moves faster near perihelion than aphelion.',
+      'Apply T^2 / r^3 = constant (K) to board numericals.'
+    ],
+    key_formulas_definitions: '### Key Formula & Statement\n- **Law of Periods:** $$\\frac{T^2}{r^3} = K$$ where $T$ is period of revolution and $r$ is mean distance from the Sun.\n- **Ellipse Focus:** The orbit of a planet is an ellipse with the Sun at **one of the foci**.',
+    textbook_page_refs: 'Science Part 1 • Ch. 1 Gravitation, pp. 3–5',
+    completion_threshold_pct: 90,
+    is_premium: false,
+    status: 'published',
+    subtitles: [
+      {
+        id: 'sub-101-en',
+        srclang: 'en',
+        label: 'English',
+        is_default: true,
+        vtt_content: 'WEBVTT\n\n00:00.000 --> 00:06.000\nEvery planet revolves around the Sun in an elliptical orbit with the Sun at one focus.\n\n00:06.000 --> 00:14.000\nBy Kepler’s second law, the line joining planet and Sun sweeps equal areas in equal intervals of time.'
+      }
+    ],
+    transcript: {
+      language: 'English',
+      transcript_text: 'Kepler’s First Law explains elliptical planetary orbits with the Sun at one of the two foci. Kepler’s Second Law shows that planets sweep equal areas in equal intervals of time, moving faster near the Sun. Kepler’s Third Law links time period squared to mean orbital radius cubed.',
+      cues_json: [
+        { start_sec: 0, end_sec: 6, text: 'First Law: Planetary orbit is an ellipse with the Sun at one of the foci.' },
+        { start_sec: 6, end_sec: 14, text: 'Second Law: Equal areas are swept in equal intervals of time.' },
+        { start_sec: 14, end_sec: 24, text: 'Third Law: Square of period T is directly proportional to cube of mean distance r.' }
+      ]
+    },
+    resources: [
+      {
+        id: 'vr-101-quiz',
+        link_type: 'quiz',
+        quiz_chapter_id: 'c3010000-0000-0000-0000-000000000001',
+        title: 'Practice Gravitation MCQs',
+        url: 'quiz.html?subjectId=a3333333-3333-3333-3333-333333333333&chapterIds=c3010000-0000-0000-0000-000000000001'
+      }
+    ],
+    analytics: { view_count: 142, unique_viewers: 98, completion_count: 81, total_watch_seconds: 21450 },
+    created_at: '2026-12-18T08:00:00Z'
+  },
+  {
+    id: 'vl-102',
+    board_id: '11111111-1111-1111-1111-111111111111',
+    class_id: '33333333-3333-3333-3333-333333333333',
+    subject_id: 'a1111111-1111-1111-1111-111111111111',
+    chapter_id: 'c1010000-0000-0000-0000-000000000002',
+    title: 'Quadratic Formula & Discriminant Visualized',
+    description: 'See how Δ = b^2 - 4ac shifts a parabola relative to the x-axis to produce two real, equal, or non-real roots.',
+    thumbnail_url: '',
+    video_url: '',
+    stream_type: 'mp4',
+    duration_seconds: 210,
+    language: 'Hinglish',
+    difficulty: 'easy',
+    learning_objectives: [
+      'Identify coefficients a, b, c from standard form ax^2 + bx + c = 0.',
+      'Predict root nature directly from discriminant Δ = b^2 - 4ac.'
+    ],
+    key_formulas_definitions: '$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}, \\quad \\Delta = b^2 - 4ac$$',
+    textbook_page_refs: 'Algebra • Ch. 2 Quadratic Equations, pp. 39–45',
+    completion_threshold_pct: 90,
+    is_premium: false,
+    status: 'published',
+    subtitles: [],
+    transcript: {
+      language: 'Hinglish',
+      transcript_text: 'Standard form ax^2 + bx + c = 0 mein discriminant b^2 - 4ac decide karta hai ki parabola x-axis ko kitni baar cut karega.',
+      cues_json: [
+        { start_sec: 0, end_sec: 10, text: 'Compare equation with ax^2 + bx + c = 0 to find a, b, and c.' },
+        { start_sec: 10, end_sec: 22, text: 'If Δ > 0, two distinct real roots; if Δ = 0, real and equal roots.' }
+      ]
+    },
+    resources: [
+      {
+        id: 'vr-102-quiz',
+        link_type: 'quiz',
+        quiz_chapter_id: 'c1010000-0000-0000-0000-000000000002',
+        title: 'Practice Quadratic Equations Quiz',
+        url: 'quiz.html?subjectId=a1111111-1111-1111-1111-111111111111&chapterIds=c1010000-0000-0000-0000-000000000002'
+      }
+    ],
+    analytics: { view_count: 89, unique_viewers: 64, completion_count: 52, total_watch_seconds: 11200 },
+    created_at: '2026-12-18T08:15:00Z'
+  }
+];
+
 window.BOARDSBUDDY_MOCK_DATA = {
   boards: MOCK_BOARDS,
   classes: MOCK_CLASSES,
   subjects: MOCK_SUBJECTS,
   chapters: MOCK_CHAPTERS,
   resources: MOCK_RESOURCES,
-  quizQuestions: MOCK_QUIZ_QUESTIONS
+  quizQuestions: MOCK_QUIZ_QUESTIONS,
+  videoLessons: MOCK_VIDEO_LESSONS
 };

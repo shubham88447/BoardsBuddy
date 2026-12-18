@@ -185,7 +185,8 @@ const UI = (function () {
     file: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>`,
     folder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
     star: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
-    award: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>`
+    award: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>`,
+    video: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="2.5"/><polygon points="10 8 15.5 11 10 14 10 8" fill="currentColor" stroke="none"/><line x1="8" y1="21" x2="16" y2="21"/></svg>`
   };
 
   function getTabIconSvg(iconKey) {
@@ -199,6 +200,7 @@ const UI = (function () {
     { key: 'pyqs', label: 'PYQs', iconKey: 'calendar', targetUrl: 'pages/pyqs.html', requiresAuth: true },
     { key: 'chapterwise-pyqs', label: 'Chapterwise PYQs', iconKey: 'list', targetUrl: 'pages/chapterwise-pyqs.html', requiresAuth: true },
     { key: 'pyq-solutions', label: 'PYQ Solutions', iconKey: 'check', targetUrl: 'pages/pyq-solutions.html', requiresAuth: true },
+    { key: 'animated-concepts', label: 'Animated Concepts', iconKey: 'video', targetUrl: 'pages/animated-concepts.html', requiresAuth: true },
     { key: 'quiz', label: 'Quiz', iconKey: 'quiz', targetUrl: 'pages/quiz.html', requiresAuth: true },
     { key: 'bookmarks', label: 'Bookmarks', iconKey: 'bookmark', targetUrl: 'pages/bookmarks.html', requiresAuth: true }
   ];
@@ -317,6 +319,7 @@ const UI = (function () {
         pyqs: 'pyqs.html',
         'chapterwise-pyqs': 'chapterwise-pyqs.html',
         'pyq-solutions': 'pyq-solutions.html',
+        'animated-concepts': 'animated-concepts.html',
         quiz: 'quiz.html',
         bookmarks: 'bookmarks.html'
       };
@@ -752,6 +755,7 @@ const UI = (function () {
       'pyqs.html',
       'chapterwise-pyqs.html',
       'pyq-solutions.html',
+      'animated-concepts.html',
       'quiz.html',
       'bookmarks.html',
       '/notes',
@@ -759,6 +763,7 @@ const UI = (function () {
       '/pyqs',
       '/chapterwise-pyqs',
       '/pyq-solutions',
+      '/animated-concepts',
       '/quiz',
       '/bookmarks'
     ];

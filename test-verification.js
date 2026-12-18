@@ -35,6 +35,7 @@ const pagesToCheck = [
   'pages/pyqs.html',
   'pages/chapterwise-pyqs.html',
   'pages/pyq-solutions.html',
+  'pages/animated-concepts.html',
   'pages/about-us.html',
   'pages/privacy-policy.html',
   'pages/terms-and-conditions.html',
@@ -865,6 +866,120 @@ testAsync('Infrastructure, Auth & Allowlist Hardening (Phase 4): serve.js XSS/CO
   const schemaSql = fs.readFileSync(path.join(__dirname, 'supabase/schema.sql'), 'utf8');
   assert.strictEqual((schemaSql.match(/create table public\.textbook_chapter_extracts/g) || []).length, 1, 'schema.sql must declare textbook_chapter_extracts exactly once');
   assert.ok(schemaSql.includes('protect_profile_email'), 'schema.sql must include protect_profile_email trigger');
+});
+
+testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RLS, premium gate, upload magic-bytes & admin AI prep', async () => {
+  // 1. Navigation & Auth Protection
+  const uiJs = fs.readFileSync(path.join(__dirname, 'js/utils/ui.js'), 'utf8');
+  assert.ok(uiJs.includes("'animated-concepts'") && uiJs.includes('animated-concepts.html'), 'Navigation must include Animated Concepts');
+
+  const acHtml = fs.readFileSync(path.join(__dirname, 'pages/animated-concepts.html'), 'utf8');
+  assert.ok(acHtml.includes('ac-player-mount') && acHtml.includes('ac-transcript-body') && acHtml.includes('ac-inline-practice-container'));
+  assert.ok(acHtml.includes('video-player.js') && acHtml.includes('animated-concepts.js'));
+
+  const acJs = fs.readFileSync(path.join(__dirname, 'js/pages/animated-concepts.js'), 'utf8');
+  assert.ok(acJs.includes('AuthService.requireUserAuth'), 'Animated Concepts page must enforce student auth');
+  assert.ok(acJs.includes('DbService.saveStudentVideoProgress') && acJs.includes('DbService.getVideoLessons'));
+
+  // 2. HTML5 VideoPlayer requirements (speeds, subtitles, HLS lazy-load w/ SRI, no autoplay-with-sound, accessible sizing)
+  const vpJs = fs.readFileSync(path.join(__dirname, 'js/utils/video-player.js'), 'utf8');
+  ['0.75', '1.25', '1.5', '2'].forEach(spd => assert.ok(vpJs.includes(`value="${spd}"`), `Missing speed option ${spd}x`));
+  assert.ok(vpJs.includes('width="1280"') && vpJs.includes('height="720"'), 'Player video tag must specify explicit width & height');
+  assert.ok(!/autoplay\s/i.test(vpJs), 'Player must never autoplay videos with sound');
+  assert.ok(vpJs.includes('HLS_SRI') && vpJs.includes('sha384-'), 'Lazy HLS loader must enforce SHA-384 SRI');
+  assert.ok(vpJs.includes('requestFullscreen') && vpJs.includes("kind = 'captions'"), 'Player must support fullscreen and captions track');
+
+  // 3. StorageService video upload magic-byte & size checks + broken URL rejection
+  const storageJs = fs.readFileSync(path.join(__dirname, 'js/services/storage.js'), 'utf8');
+  const configJs = fs.readFileSync(path.join(__dirname, 'js/config.js'), 'utf8');
+  const sbox = { window: { location: { origin: 'https://boardsbuddy.vercel.app' } }, Uint8Array, URL };
+  vm.createContext(sbox);
+  vm.runInContext(configJs, sbox);
+  vm.runInContext(storageJs, sbox);
+  const StorageService = sbox.window.StorageService;
+
+  const mockMp4Header = (bytesArr, name = 'clip.mp4', type = 'video/mp4') => ({
+    name,
+    type,
+    size: 1024 * 1024,
+    slice: () => ({ arrayBuffer: async () => new Uint8Array(bytesArr).buffer })
+  });
+  const validMp4Mime = await StorageService.validateFileSignature(mockMp4Header([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]), { bucketName: 'video-assets' });
+  assert.strictEqual(validMp4Mime, 'video/mp4');
+  await assert.rejects(
+    () => StorageService.validateFileSignature(mockMp4Header(Array.from('<script>alert(1)</script>').map(c => c.charCodeAt(0)), 'bad.mp4', 'video/mp4'), { bucketName: 'video-assets' }),
+    /executable or HTML payload|Invalid video file signature/i
+  );
+  await assert.rejects(
+    () => StorageService.getVideoSource({ video_url: 'javascript:alert(1)' }),
+    /No valid video URL/i
+  );
+
+  // 4. DbService draft vs published filtering, progress tracking (90% threshold + manual) & broken video URL guard
+  const dbJs = fs.readFileSync(path.join(__dirname, 'js/services/db.js'), 'utf8');
+  const mockSeedJs = fs.readFileSync(path.join(__dirname, 'js/data/mock-seed.js'), 'utf8');
+  const store = {};
+  const dbSandbox = {
+    window: {
+      location: { hostname: 'localhost', protocol: 'http:', origin: 'http://localhost:3000' },
+      BoardsBuddyClient: { isLive: () => false, isDemoAllowed: () => true, getConfig: () => dbSandbox.window.BOARDSBUDDY_CONFIG }
+    },
+    localStorage: {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); }
+    },
+    console: { log: () => {}, warn: () => {}, error: () => {} },
+    crypto: { randomUUID: () => '11111111-2222-3333-4444-555555555555' },
+    URL
+  };
+  vm.createContext(dbSandbox);
+  vm.runInContext(configJs, dbSandbox);
+  vm.runInContext(mockSeedJs, dbSandbox);
+  vm.runInContext(dbJs, dbSandbox);
+  const DbService = dbSandbox.window.DbService;
+
+  const savedDraft = await DbService.saveVideoLessonBundle({
+    board_id: '11111111-1111-1111-1111-111111111111',
+    class_id: '33333333-3333-3333-3333-333333333333',
+    subject_id: 'a3333333-3333-3333-3333-333333333333',
+    chapter_id: 'c3010000-0000-0000-0000-000000000001',
+    title: 'Draft Concept Lesson',
+    video_url: 'https://cdn.example.com/concept.mp4',
+    status: 'draft'
+  });
+  const pubOnly = await DbService.getVideoLessons({ publishedOnly: true });
+  assert.ok(!pubOnly.some(l => l.id === savedDraft.id), 'Draft lessons must not appear when publishedOnly=true');
+  const prog90 = await DbService.saveStudentVideoProgress({ lessonId: 'vl-101', lastPositionSec: 240, deltaWatchedSec: 30, watchedPct: 91, userId: 'stu-1' });
+  assert.strictEqual(prog90.is_completed, true, 'Progress >= 90% must auto-complete lesson');
+  const replaced = await DbService.replaceVideoLessonAsset(savedDraft.id, { video_url: 'https://cdn.example.com/concept-v2.mp4', stream_type: 'mp4' });
+  assert.strictEqual(replaced.id, savedDraft.id, 'Replacing video asset must preserve lesson ID');
+
+  // 5. Database Migration & RLS Policies
+  const vidSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261218100000_animated_video_lessons.sql'), 'utf8');
+  ['video_lessons', 'video_subtitles', 'video_transcripts', 'video_resources', 'student_video_progress', 'video_analytics', 'user_entitlements', 'video_ai_prep'].forEach(tbl => {
+    assert.ok(vidSql.includes(`public.${tbl}`), `Missing table public.${tbl} in migration`);
+  });
+  assert.ok(vidSql.includes('has_premium_access(auth.uid())'), 'RLS must enforce premium entitlement check');
+  assert.ok(vidSql.includes('save_student_video_progress'), 'Missing atomic progress/analytics RPC');
+
+  // 6. Admin Video Manager & Admin-Only AI Prep Endpoint
+  const adminHtml = fs.readFileSync(path.join(__dirname, 'admin/index.html'), 'utf8');
+  assert.ok(adminHtml.includes('id="tab-videos"') && adminHtml.includes('id="video-lesson-modal"') && adminHtml.includes('id="video-ai-prep-modal"'));
+  const prepHandler = require('./api/ai-video-prep');
+  let prepStatus = 0;
+  let prepBody = '';
+  const prepRes = { setHeader: () => {}, end: c => { prepBody = String(c || ''); } };
+  Object.defineProperty(prepRes, 'statusCode', { get: () => prepStatus, set: v => { prepStatus = v; } });
+  await prepHandler({ method: 'POST', headers: { origin: 'https://evil.example', host: 'boardsbuddy.vercel.app' } }, prepRes);
+  assert.strictEqual(prepStatus, 403, 'AI Video Prep must reject cross-origin requests');
+  const aiPrepSrc = fs.readFileSync(path.join(__dirname, 'api/ai-video-prep.js'), 'utf8');
+  assert.ok(aiPrepSrc.includes('verifyAdminUser') && aiPrepSrc.includes('role=eq.admin'), 'AI Video Prep must enforce admin role server-side');
+
+  // 7. Vercel CSP & Rewrite
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'vercel.json'), 'utf8'));
+  assert.ok((vercelCfg.rewrites || []).some(r => r.source === '/animated-concepts' && r.destination === '/pages/animated-concepts'));
+  const cspHeader = vercelCfg.headers[0].headers.find(h => h.key === 'Content-Security-Policy')?.value || '';
+  assert.ok(cspHeader.includes("media-src 'self' https: blob:"), 'CSP must allow secure HTTPS/blob media-src');
 });
 
 (async () => {
