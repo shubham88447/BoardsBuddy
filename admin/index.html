@@ -1870,7 +1870,14 @@
           <label for="prep-notes-input" class="form-label">Animation Focus Notes</label>
           <input type="text" id="prep-notes-input" class="form-control" placeholder="e.g. Show elliptical orbit + ray bending + textbook formulas">
         </div>
-        <button type="submit" id="prep-generate-btn" class="btn btn-primary">Generate AI Animated Video &amp; Script</button>
+        <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+          <button type="submit" id="prep-generate-btn" class="btn btn-primary">Generate AI Animated Video &amp; Script</button>
+          <button type="button" id="prep-template-btn" class="btn btn-outline">Use Starter Animation Template</button>
+        </div>
+
+        <div id="prep-error-box" class="hidden" style="margin-top:0.85rem;padding:0.75rem 0.9rem;border-radius:var(--radius-md);background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.35);font-size:0.85rem;">
+          <div id="prep-error-text" style="color:var(--danger-500,#f87171);font-weight:600;"></div>
+        </div>
 
         <div id="prep-output-box" class="hidden" style="margin-top:1.15rem;border-top:1px solid var(--border-subtle);padding-top:1rem;">
           <div class="form-group">

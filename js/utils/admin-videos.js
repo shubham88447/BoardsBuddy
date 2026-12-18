@@ -636,15 +636,88 @@ const AdminVideos = (function () {
       }
     });
 
+    function getPrepFormInput() {
+      const boardSel = document.getElementById('prep-board-select');
+      const classSel = document.getElementById('prep-class-select');
+      const subSel = document.getElementById('prep-subject-select');
+      const chSel = document.getElementById('prep-chapter-select');
+      return {
+        reqPayload: {
+          board: boardSel?.selectedOptions?.[0]?.textContent || '',
+          className: classSel?.selectedOptions?.[0]?.textContent || '',
+          subject: subSel?.selectedOptions?.[0]?.textContent || '',
+          chapter: chSel?.selectedOptions?.[0]?.textContent || '',
+          topic: document.getElementById('prep-topic-input').value.trim() || 'Core Concept',
+          language: document.getElementById('prep-language-input').value.trim() || 'English',
+          difficulty: document.getElementById('prep-difficulty-select').value,
+          targetMinutes: document.getElementById('prep-minutes-input').value,
+          notes: document.getElementById('prep-notes-input').value.trim()
+        },
+        board_id: boardSel?.value || null,
+        class_id: classSel?.value || null,
+        subject_id: subSel?.value || null,
+        chapter_id: chSel?.value || null
+      };
+    }
+
+    function populateAndPlayPrepDraft(prepData, meta) {
+      const resultBox = document.getElementById('prep-output-box');
+      const prog = document.getElementById('prep-render-progress');
+      document.getElementById('prep-error-box')?.classList.add('hidden');
+
+      activePrepDraft = {
+        ...prepData,
+        topic: meta.reqPayload.topic,
+        board_id: meta.board_id,
+        class_id: meta.class_id,
+        subject_id: meta.subject_id,
+        chapter_id: meta.chapter_id
+      };
+
+      document.getElementById('prep-script-out').value = activePrepDraft.script_text || '';
+      document.getElementById('prep-vtt-out').value = activePrepDraft.starter_vtt || '';
+      document.getElementById('prep-storyboard-out').textContent = JSON.stringify(activePrepDraft.storyboard_json || [], null, 2);
+      resultBox?.classList.remove('hidden');
+
+      const canvas = document.getElementById('prep-animation-canvas');
+      if (canvas && window.AiVideoStudio) {
+        window.AiVideoStudio.playPreview({
+          canvas,
+          prep: activePrepDraft,
+          onProgress: (pct, elapsed, total) => {
+            if (prog) prog.textContent = `Previewing Animation: ${Math.floor(elapsed)}s / ${Math.floor(total)}s (${pct}%)`;
+          },
+          onEnded: () => {
+            if (prog) prog.textContent = 'Preview finished — click Render Real Video (.webm) to export';
+          }
+        });
+      }
+    }
+
+    document.getElementById('prep-template-btn')?.addEventListener('click', () => {
+      if (!window.AiVideoStudio) return;
+      const meta = getPrepFormInput();
+      if (meta.reqPayload.topic.length < 3) {
+        UI.showToast('Please enter a Concept Topic (at least 3 characters) first.', 'warning');
+        return;
+      }
+      renderedMedia = null;
+      document.getElementById('prep-rendered-video-box')?.classList.add('hidden');
+      const templatePrep = window.AiVideoStudio.generateLocalDemoPrep(meta.reqPayload);
+      populateAndPlayPrepDraft(templatePrep, meta);
+      UI.showToast('Starter animation loaded! Preview, customize script/VTT, or click Render Real Video (.webm).', 'success');
+    });
+
     // AI Prep Studio Form Submit
     document.getElementById('video-ai-prep-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = document.getElementById('prep-generate-btn');
-      const resultBox = document.getElementById('prep-output-box');
       const renderedBox = document.getElementById('prep-rendered-video-box');
-      const prog = document.getElementById('prep-render-progress');
+      const errBox = document.getElementById('prep-error-box');
+      const errText = document.getElementById('prep-error-text');
       renderedMedia = null;
       renderedBox?.classList.add('hidden');
+      errBox?.classList.add('hidden');
       if (window.AiVideoStudio) window.AiVideoStudio.stopPreview();
 
       if (btn) {
@@ -652,27 +725,10 @@ const AdminVideos = (function () {
         btn.textContent = 'Generating Animated Scenes & Script...';
       }
       try {
-        const boardSel = document.getElementById('prep-board-select');
-        const classSel = document.getElementById('prep-class-select');
-        const subSel = document.getElementById('prep-subject-select');
-        const chSel = document.getElementById('prep-chapter-select');
-        const topic = document.getElementById('prep-topic-input').value.trim();
-        const language = document.getElementById('prep-language-input').value.trim() || 'English';
-        const difficulty = document.getElementById('prep-difficulty-select').value;
-        const targetMinutes = document.getElementById('prep-minutes-input').value;
-        const notes = document.getElementById('prep-notes-input').value.trim();
-
-        const reqPayload = {
-          board: boardSel?.selectedOptions?.[0]?.textContent || '',
-          className: classSel?.selectedOptions?.[0]?.textContent || '',
-          subject: subSel?.selectedOptions?.[0]?.textContent || '',
-          chapter: chSel?.selectedOptions?.[0]?.textContent || '',
-          topic,
-          language,
-          difficulty,
-          targetMinutes,
-          notes
-        };
+        const meta = getPrepFormInput();
+        if (meta.reqPayload.topic.length < 3) {
+          throw new Error('Please provide a concept topic (at least 3 characters).');
+        }
 
         const bridge = window.BoardsBuddyClient;
         const allowDemo = Boolean(bridge && typeof bridge.isDemoAllowed === 'function' && bridge.isDemoAllowed());
@@ -681,7 +737,7 @@ const AdminVideos = (function () {
         let prepData = null;
         if (!token) {
           if (allowDemo && window.AiVideoStudio) {
-            prepData = window.AiVideoStudio.generateLocalDemoPrep(reqPayload);
+            prepData = window.AiVideoStudio.generateLocalDemoPrep(meta.reqPayload);
             UI.showToast('Using local demo storyboard generator (configure Supabase + Gemini env keys for live AI).', 'info');
           } else {
             throw new Error('Admin session token unavailable. Please sign in with your administrator account.');
@@ -693,49 +749,26 @@ const AdminVideos = (function () {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${token}`
             },
-            body: JSON.stringify(reqPayload)
+            body: JSON.stringify(meta.reqPayload)
           });
           const data = await resp.json().catch(() => null);
           if (resp.status === 503 && allowDemo && window.AiVideoStudio) {
-            prepData = window.AiVideoStudio.generateLocalDemoPrep(reqPayload);
-            UI.showToast('Local server missing .env Gemini/Supabase keys — generated demo animation storyboard instead.', 'info');
+            prepData = window.AiVideoStudio.generateLocalDemoPrep(meta.reqPayload);
+            UI.showToast('Local server missing .env Gemini/Supabase keys — generated starter animation storyboard.', 'info');
           } else if (!resp.ok || !data?.ok) {
-            throw new Error(data?.error || 'Could not generate AI animated storyboard.');
+            throw new Error(data?.error || `AI request failed (HTTP ${resp.status}).`);
           } else {
             prepData = data.prep;
           }
         }
 
-        activePrepDraft = {
-          ...prepData,
-          topic,
-          board_id: boardSel?.value || null,
-          class_id: classSel?.value || null,
-          subject_id: subSel?.value || null,
-          chapter_id: chSel?.value || null
-        };
-
-        document.getElementById('prep-script-out').value = activePrepDraft.script_text || '';
-        document.getElementById('prep-vtt-out').value = activePrepDraft.starter_vtt || '';
-        document.getElementById('prep-storyboard-out').textContent = JSON.stringify(activePrepDraft.storyboard_json || [], null, 2);
-        resultBox?.classList.remove('hidden');
-
-        const canvas = document.getElementById('prep-animation-canvas');
-        if (canvas && window.AiVideoStudio) {
-          window.AiVideoStudio.playPreview({
-            canvas,
-            prep: activePrepDraft,
-            onProgress: (pct, elapsed, total) => {
-              if (prog) prog.textContent = `Previewing Animation: ${Math.floor(elapsed)}s / ${Math.floor(total)}s (${pct}%)`;
-            },
-            onEnded: () => {
-              if (prog) prog.textContent = 'Preview finished — click Render Real Video (.webm) to export';
-            }
-          });
-        }
+        populateAndPlayPrepDraft(prepData, meta);
         UI.showToast('Animated storyboard generated! Watch live preview or click Render Real Video (.webm).', 'success');
       } catch (err) {
-        UI.showToast(err.message || 'AI Video generation failed.', 'error');
+        const msg = err.message || 'AI Video generation failed.';
+        if (errText) errText.textContent = msg;
+        errBox?.classList.remove('hidden');
+        UI.showToast(msg, 'error');
       } finally {
         if (btn) {
           btn.disabled = false;
