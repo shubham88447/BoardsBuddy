@@ -15,6 +15,7 @@ const StorageService = (function () {
   const ALLOWED_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
   const ALLOWED_VIDEO_MIME_TYPES = ['video/mp4', 'video/webm'];
   const PRIVATE_SIGNED_URL_TTL_SECONDS = 300; // 5 minutes
+  const demoBlobRegistry = new Map();
 
   function getBridge() {
     return window.BoardsBuddyClient;
@@ -300,13 +301,20 @@ const StorageService = (function () {
       throw new Error('Storage service unavailable: live connection is required to upload files.');
     }
 
-    const demoPrefix = isPublicBucket(targetBucket) ? `${targetBucket}/${filePath}` : `${targetBucket}/${filePath}`;
+    await validateFileSignature(file, { bucketName: targetBucket });
+    const storageRef = `${targetBucket}/${filePath}`;
+    const demoBlobUrl = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(file)
+      : '';
+    if (demoBlobUrl) {
+      demoBlobRegistry.set(storageRef, demoBlobUrl);
+    }
     return {
       bucket: targetBucket,
       path: filePath,
-      storageRef: demoPrefix,
-      publicUrl: null,
-      fullUrl: demoPrefix,
+      storageRef,
+      publicUrl: demoBlobUrl || null,
+      fullUrl: isPublicBucket(targetBucket) ? (demoBlobUrl || storageRef) : storageRef,
       isPublic: isPublicBucket(targetBucket),
       fileSize: file.size,
       fileName: file.name,
@@ -769,7 +777,16 @@ const StorageService = (function () {
           isStorage: true
         };
       }
-      throw new Error('Demo mode does not stream binary Supabase video assets.');
+      const demoKey = `${storageLoc.bucket}/${storageLoc.path}`;
+      if (b && typeof b.isDemoAllowed === 'function' && b.isDemoAllowed() && demoBlobRegistry.has(demoKey)) {
+        return {
+          type: lesson.stream_type || (storageLoc.path.endsWith('.webm') ? 'webm' : 'mp4'),
+          url: demoBlobRegistry.get(demoKey),
+          isStorage: true,
+          isLocalDemo: true
+        };
+      }
+      throw new Error('Demo mode does not stream external Supabase binary assets; render & attach a clip or paste an HTTPS URL.');
     }
 
     const safe = safeHttpUrl(rawUrl);

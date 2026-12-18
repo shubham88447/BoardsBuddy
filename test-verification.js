@@ -962,9 +962,24 @@ testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RL
   assert.ok(vidSql.includes('has_premium_access(auth.uid())'), 'RLS must enforce premium entitlement check');
   assert.ok(vidSql.includes('save_student_video_progress'), 'Missing atomic progress/analytics RPC');
 
-  // 6. Admin Video Manager & Admin-Only AI Prep Endpoint
+  // 6. Admin Video Manager, Canvas WebM Studio & Admin-Only AI Prep Endpoint
   const adminHtml = fs.readFileSync(path.join(__dirname, 'admin/index.html'), 'utf8');
   assert.ok(adminHtml.includes('id="tab-videos"') && adminHtml.includes('id="video-lesson-modal"') && adminHtml.includes('id="video-ai-prep-modal"'));
+  assert.ok(adminHtml.includes('id="prep-animation-canvas"') && adminHtml.includes('id="prep-render-webm-btn"') && adminHtml.includes('ai-video-studio.js'));
+
+  const validWebmMime = await StorageService.validateFileSignature(
+    mockMp4Header([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81], 'lesson.webm', 'video/webm'),
+    { bucketName: 'video-assets' }
+  );
+  assert.strictEqual(validWebmMime, 'video/webm', 'StorageService must validate WebM EBML magic bytes');
+
+  const studioJs = fs.readFileSync(path.join(__dirname, 'js/utils/ai-video-studio.js'), 'utf8');
+  const studioSandbox = { window: {}, URL: { createObjectURL: () => 'blob:mock' } };
+  vm.createContext(studioSandbox);
+  vm.runInContext(studioJs, studioSandbox);
+  const demoPrep = studioSandbox.window.AiVideoStudio.generateLocalDemoPrep({ topic: 'Kepler Laws', board: 'MSBSHSE', className: 'Class 10', subject: 'Science' });
+  assert.ok(Array.isArray(demoPrep.storyboard_json) && demoPrep.storyboard_json.length >= 4 && demoPrep.starter_vtt.startsWith('WEBVTT'));
+
   const prepHandler = require('./api/ai-video-prep');
   let prepStatus = 0;
   let prepBody = '';
@@ -972,8 +987,11 @@ testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RL
   Object.defineProperty(prepRes, 'statusCode', { get: () => prepStatus, set: v => { prepStatus = v; } });
   await prepHandler({ method: 'POST', headers: { origin: 'https://evil.example', host: 'boardsbuddy.vercel.app' } }, prepRes);
   assert.strictEqual(prepStatus, 403, 'AI Video Prep must reject cross-origin requests');
+  const parsedWrapped = prepHandler._internals.parseAiPrepJson('Sure! Here is JSON:\n```json\n{"title":"Refraction","storyboard_json":[{"scene":1,"visual_type":"wave","duration_sec":6,"heading":"Wave Bending","narration":"Light bends at interface"}]}\n```', 'Refraction', 'English');
+  assert.strictEqual(parsedWrapped.title, 'Refraction');
+  assert.strictEqual(parsedWrapped.storyboard_json[0].visual_type, 'wave');
   const aiPrepSrc = fs.readFileSync(path.join(__dirname, 'api/ai-video-prep.js'), 'utf8');
-  assert.ok(aiPrepSrc.includes('verifyAdminUser') && aiPrepSrc.includes('role=eq.admin'), 'AI Video Prep must enforce admin role server-side');
+  assert.ok(aiPrepSrc.includes('verifyAdminUser') && aiPrepSrc.includes('role=eq.admin') && aiPrepSrc.includes('GEMINI_FALLBACK_MODEL'), 'AI Video Prep must enforce admin role and fallback model chain');
 
   // 7. Vercel CSP & Rewrite
   const vercelCfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'vercel.json'), 'utf8'));

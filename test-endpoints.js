@@ -53,6 +53,7 @@ const endpoints = [
   '/js/services/storage.js',
   '/js/utils/ui.js',
   '/js/utils/video-player.js',
+  '/js/utils/ai-video-studio.js',
   '/js/utils/admin-videos.js',
   '/js/mathjax-config.js',
   '/js/pages/info-page.js',

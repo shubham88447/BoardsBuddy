@@ -9,6 +9,7 @@ const AdminVideos = (function () {
   let cachedAiPreps = [];
   let previewPlayer = null;
   let activePrepDraft = null;
+  let renderedMedia = null;
   let ctx = {
     getBoards: () => [],
     getClasses: () => [],
@@ -564,48 +565,150 @@ const AdminVideos = (function () {
       if (mount) mount.innerHTML = '';
     });
 
+    // Stop AI preview canvas when AI Studio modal closes
+    document.getElementById('video-ai-prep-modal')?.addEventListener('close', () => {
+      if (window.AiVideoStudio) window.AiVideoStudio.stopPreview();
+    });
+
+    document.getElementById('prep-play-preview-btn')?.addEventListener('click', () => {
+      const canvas = document.getElementById('prep-animation-canvas');
+      if (!activePrepDraft || !canvas || !window.AiVideoStudio) return;
+      const prog = document.getElementById('prep-render-progress');
+      window.AiVideoStudio.playPreview({
+        canvas,
+        prep: activePrepDraft,
+        onProgress: (pct, elapsed, total) => {
+          if (prog) prog.textContent = `Previewing Animation: ${Math.floor(elapsed)}s / ${Math.floor(total)}s (${pct}%)`;
+        },
+        onEnded: () => {
+          if (prog) prog.textContent = 'Preview finished — click Render Real Video (.webm) to export';
+        }
+      });
+    });
+
+    document.getElementById('prep-stop-preview-btn')?.addEventListener('click', () => {
+      if (window.AiVideoStudio) window.AiVideoStudio.stopPreview();
+      const prog = document.getElementById('prep-render-progress');
+      if (prog) prog.textContent = 'Preview paused';
+    });
+
+    document.getElementById('prep-render-webm-btn')?.addEventListener('click', async () => {
+      const canvas = document.getElementById('prep-animation-canvas');
+      const renderBtn = document.getElementById('prep-render-webm-btn');
+      const prog = document.getElementById('prep-render-progress');
+      const renderedBox = document.getElementById('prep-rendered-video-box');
+      const videoEl = document.getElementById('prep-rendered-video-el');
+      const dlLink = document.getElementById('prep-download-webm-link');
+      const metaEl = document.getElementById('prep-rendered-file-meta');
+      if (!activePrepDraft || !canvas || !window.AiVideoStudio) return;
+
+      if (renderBtn) {
+        renderBtn.disabled = true;
+        renderBtn.textContent = 'Rendering Video...';
+      }
+      try {
+        const result = await window.AiVideoStudio.renderWebmVideo({
+          canvas,
+          prep: activePrepDraft,
+          onProgress: (pct, elapsed, total) => {
+            if (prog) prog.textContent = `Rendering .webm Video: ${Math.floor(elapsed)}s / ${Math.floor(total)}s (${pct}%)`;
+          }
+        });
+        renderedMedia = result;
+        const sizeMb = (result.videoFile.size / (1024 * 1024)).toFixed(2);
+        if (videoEl) videoEl.src = result.videoBlobUrl;
+        if (dlLink) {
+          dlLink.href = result.videoBlobUrl;
+          dlLink.download = result.videoFile.name;
+        }
+        if (metaEl) metaEl.textContent = `${result.videoFile.name} • ${sizeMb} MB / 20 MB limit • ${result.durationSeconds}s`;
+        renderedBox?.classList.remove('hidden');
+        if (prog) prog.textContent = `Video ready (${sizeMb} MB WebM)!`;
+        UI.showToast('Animated WebM video generated! Preview, download, or attach to Lesson Draft.', 'success');
+      } catch (err) {
+        if (prog) prog.textContent = 'Render failed';
+        UI.showToast(err.message || 'Could not render WebM video.', 'error');
+      } finally {
+        if (renderBtn) {
+          renderBtn.disabled = false;
+          renderBtn.textContent = 'Render Real Video (.webm)';
+        }
+      }
+    });
+
     // AI Prep Studio Form Submit
     document.getElementById('video-ai-prep-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = document.getElementById('prep-generate-btn');
       const resultBox = document.getElementById('prep-output-box');
+      const renderedBox = document.getElementById('prep-rendered-video-box');
+      const prog = document.getElementById('prep-render-progress');
+      renderedMedia = null;
+      renderedBox?.classList.add('hidden');
+      if (window.AiVideoStudio) window.AiVideoStudio.stopPreview();
+
       if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Generating Prep Kit...';
+        btn.textContent = 'Generating Animated Scenes & Script...';
       }
       try {
-        const token = await AuthService.getAccessToken();
-        if (!token) throw new Error('Admin session token unavailable.');
-
         const boardSel = document.getElementById('prep-board-select');
         const classSel = document.getElementById('prep-class-select');
         const subSel = document.getElementById('prep-subject-select');
         const chSel = document.getElementById('prep-chapter-select');
+        const topic = document.getElementById('prep-topic-input').value.trim();
+        const language = document.getElementById('prep-language-input').value.trim() || 'English';
+        const difficulty = document.getElementById('prep-difficulty-select').value;
+        const targetMinutes = document.getElementById('prep-minutes-input').value;
+        const notes = document.getElementById('prep-notes-input').value.trim();
 
-        const resp = await fetch('/api/ai-video-prep', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({
-            board: boardSel?.selectedOptions?.[0]?.textContent || '',
-            className: classSel?.selectedOptions?.[0]?.textContent || '',
-            subject: subSel?.selectedOptions?.[0]?.textContent || '',
-            chapter: chSel?.selectedOptions?.[0]?.textContent || '',
-            topic: document.getElementById('prep-topic-input').value.trim(),
-            language: document.getElementById('prep-language-input').value.trim() || 'English',
-            difficulty: document.getElementById('prep-difficulty-select').value,
-            targetMinutes: document.getElementById('prep-minutes-input').value,
-            notes: document.getElementById('prep-notes-input').value.trim()
-          })
-        });
-        const data = await resp.json().catch(() => null);
-        if (!resp.ok || !data?.ok) throw new Error(data?.error || 'Could not generate AI prep kit.');
+        const reqPayload = {
+          board: boardSel?.selectedOptions?.[0]?.textContent || '',
+          className: classSel?.selectedOptions?.[0]?.textContent || '',
+          subject: subSel?.selectedOptions?.[0]?.textContent || '',
+          chapter: chSel?.selectedOptions?.[0]?.textContent || '',
+          topic,
+          language,
+          difficulty,
+          targetMinutes,
+          notes
+        };
+
+        const bridge = window.BoardsBuddyClient;
+        const allowDemo = Boolean(bridge && typeof bridge.isDemoAllowed === 'function' && bridge.isDemoAllowed());
+        const token = await AuthService.getAccessToken();
+
+        let prepData = null;
+        if (!token) {
+          if (allowDemo && window.AiVideoStudio) {
+            prepData = window.AiVideoStudio.generateLocalDemoPrep(reqPayload);
+            UI.showToast('Using local demo storyboard generator (configure Supabase + Gemini env keys for live AI).', 'info');
+          } else {
+            throw new Error('Admin session token unavailable. Please sign in with your administrator account.');
+          }
+        } else {
+          const resp = await fetch('/api/ai-video-prep', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`
+            },
+            body: JSON.stringify(reqPayload)
+          });
+          const data = await resp.json().catch(() => null);
+          if (resp.status === 503 && allowDemo && window.AiVideoStudio) {
+            prepData = window.AiVideoStudio.generateLocalDemoPrep(reqPayload);
+            UI.showToast('Local server missing .env Gemini/Supabase keys — generated demo animation storyboard instead.', 'info');
+          } else if (!resp.ok || !data?.ok) {
+            throw new Error(data?.error || 'Could not generate AI animated storyboard.');
+          } else {
+            prepData = data.prep;
+          }
+        }
 
         activePrepDraft = {
-          ...data.prep,
-          topic: document.getElementById('prep-topic-input').value.trim(),
+          ...prepData,
+          topic,
           board_id: boardSel?.value || null,
           class_id: classSel?.value || null,
           subject_id: subSel?.value || null,
@@ -616,13 +719,27 @@ const AdminVideos = (function () {
         document.getElementById('prep-vtt-out').value = activePrepDraft.starter_vtt || '';
         document.getElementById('prep-storyboard-out').textContent = JSON.stringify(activePrepDraft.storyboard_json || [], null, 2);
         resultBox?.classList.remove('hidden');
-        UI.showToast('AI Video Prep draft generated! Review carefully before creating lesson draft.', 'success');
+
+        const canvas = document.getElementById('prep-animation-canvas');
+        if (canvas && window.AiVideoStudio) {
+          window.AiVideoStudio.playPreview({
+            canvas,
+            prep: activePrepDraft,
+            onProgress: (pct, elapsed, total) => {
+              if (prog) prog.textContent = `Previewing Animation: ${Math.floor(elapsed)}s / ${Math.floor(total)}s (${pct}%)`;
+            },
+            onEnded: () => {
+              if (prog) prog.textContent = 'Preview finished — click Render Real Video (.webm) to export';
+            }
+          });
+        }
+        UI.showToast('Animated storyboard generated! Watch live preview or click Render Real Video (.webm).', 'success');
       } catch (err) {
-        UI.showToast(err.message || 'AI Prep generation failed.', 'error');
+        UI.showToast(err.message || 'AI Video generation failed.', 'error');
       } finally {
         if (btn) {
           btn.disabled = false;
-          btn.textContent = 'Generate Script, Storyboard & VTT';
+          btn.textContent = 'Generate AI Animated Video & Script';
         }
       }
     });
@@ -643,26 +760,55 @@ const AdminVideos = (function () {
 
     document.getElementById('prep-use-in-lesson-btn')?.addEventListener('click', async () => {
       if (!activePrepDraft) return;
-      document.getElementById('video-ai-prep-modal').close();
-      await openLessonModal(null, {
-        board_id: activePrepDraft.board_id,
-        class_id: activePrepDraft.class_id,
-        subject_id: activePrepDraft.subject_id,
-        chapter_id: activePrepDraft.chapter_id,
-        title: activePrepDraft.title || activePrepDraft.topic,
-        description: activePrepDraft.description || '',
-        language: activePrepDraft.language || 'English',
-        difficulty: document.getElementById('prep-difficulty-select')?.value || 'medium',
-        learning_objectives: activePrepDraft.learning_objectives || [],
-        key_formulas_definitions: activePrepDraft.key_formulas_definitions || '',
-        status: 'draft',
-        subtitles: [{ srclang: 'en', label: activePrepDraft.language || 'English', vtt_content: document.getElementById('prep-vtt-out').value || activePrepDraft.starter_vtt || '' }],
-        transcript: {
-          language: activePrepDraft.language || 'English',
-          transcript_text: document.getElementById('prep-script-out').value || activePrepDraft.script_text || '',
-          cues_json: activePrepDraft.voiceover_cues_json || []
+      const useBtn = document.getElementById('prep-use-in-lesson-btn');
+      if (useBtn) useBtn.disabled = true;
+      try {
+        if (window.AiVideoStudio) window.AiVideoStudio.stopPreview();
+        let attachedVideoUrl = '';
+        let attachedThumbUrl = '';
+        let streamType = 'webm';
+        let durationSec = Number(activePrepDraft.duration_seconds || 0);
+
+        if (renderedMedia?.videoFile) {
+          UI.showToast('Uploading rendered WebM video & thumbnail to lesson draft...', 'info');
+          const vidUp = await StorageService.uploadFile(renderedMedia.videoFile, 'video-assets', 'lessons');
+          attachedVideoUrl = vidUp.storageRef;
+          durationSec = renderedMedia.durationSeconds || durationSec;
+          if (renderedMedia.thumbnailFile) {
+            const thumbUp = await StorageService.uploadFile(renderedMedia.thumbnailFile, 'chapter-thumbnails', 'videos');
+            attachedThumbUrl = (window.BoardsBuddyClient?.isLive?.() ? thumbUp.fullUrl : thumbUp.storageRef) || '';
+          }
         }
-      });
+
+        document.getElementById('video-ai-prep-modal').close();
+        await openLessonModal(null, {
+          board_id: activePrepDraft.board_id,
+          class_id: activePrepDraft.class_id,
+          subject_id: activePrepDraft.subject_id,
+          chapter_id: activePrepDraft.chapter_id,
+          title: activePrepDraft.title || activePrepDraft.topic,
+          description: activePrepDraft.description || '',
+          thumbnail_url: attachedThumbUrl,
+          video_url: attachedVideoUrl,
+          stream_type: streamType,
+          duration_seconds: durationSec,
+          language: activePrepDraft.language || 'English',
+          difficulty: document.getElementById('prep-difficulty-select')?.value || 'medium',
+          learning_objectives: activePrepDraft.learning_objectives || [],
+          key_formulas_definitions: activePrepDraft.key_formulas_definitions || '',
+          status: 'draft',
+          subtitles: [{ srclang: 'en', label: activePrepDraft.language || 'English', vtt_content: document.getElementById('prep-vtt-out').value || activePrepDraft.starter_vtt || '' }],
+          transcript: {
+            language: activePrepDraft.language || 'English',
+            transcript_text: document.getElementById('prep-script-out').value || activePrepDraft.script_text || '',
+            cues_json: activePrepDraft.voiceover_cues_json || []
+          }
+        });
+      } catch (err) {
+        UI.showToast('Could not attach video to lesson draft: ' + err.message, 'error');
+      } finally {
+        if (useBtn) useBtn.disabled = false;
+      }
     });
 
     // Delegated table actions

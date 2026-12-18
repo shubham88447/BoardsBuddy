@@ -13,6 +13,31 @@ const fs = require('fs');
 const path = require('path');
 const url = require('url');
 
+// Load .env.local / .env for local serverless testing without overriding explicit shell env
+(function loadLocalEnv() {
+  for (const envName of ['.env.local', '.env']) {
+    const envPath = path.join(__dirname, envName);
+    if (!fs.existsSync(envPath)) continue;
+    try {
+      const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const eqIdx = trimmed.indexOf('=');
+        if (eqIdx <= 0) continue;
+        const key = trimmed.slice(0, eqIdx).trim();
+        let val = trimmed.slice(eqIdx + 1).trim();
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+          val = val.slice(1, -1);
+        }
+        if (key && !(key in process.env)) {
+          process.env[key] = val;
+        }
+      }
+    } catch (_) {}
+  }
+})();
+
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = __dirname;
 

@@ -1814,16 +1814,16 @@
   </dialog>
 
   <!-- =====================================================================
-       MODAL 10: Admin-Only AI Video Production Prep Studio
+       MODAL 10: Admin-Only AI Animated Video Studio
        ===================================================================== -->
-  <dialog id="video-ai-prep-modal" class="modal" aria-labelledby="video-ai-prep-title" style="max-width:780px;">
+  <dialog id="video-ai-prep-modal" class="modal" aria-labelledby="video-ai-prep-title" style="max-width:860px;">
     <div class="modal-header">
-      <h1 id="video-ai-prep-title" style="font-size:1.15rem;margin:0;">AI Video Production Prep Studio (Admin Draft Helper)</h1>
+      <h1 id="video-ai-prep-title" style="font-size:1.15rem;margin:0;">AI Animated Video Studio (Free-Tier Generator)</h1>
       <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="video-ai-prep-modal" aria-label="Close modal">&times;</button>
     </div>
     <form id="video-ai-prep-form">
-      <div class="modal-body" style="max-height:74vh;overflow-y:auto;">
-        <p class="form-hint" style="margin-bottom:0.85rem;">Generates draft script, storyboard scenes, voiceover cues, and starter WebVTT captions using free-tier Gemini text generation. Lessons always start as <strong>Draft</strong> for human verification before publishing.</p>
+      <div class="modal-body" style="max-height:78vh;overflow-y:auto;">
+        <p class="form-hint" style="margin-bottom:0.85rem;">Generates an animated explanatory concept storyboard using free-tier AI, previews live canvas animations, and renders a downloadable/uploadable <strong>.webm</strong> video clip + thumbnail + WebVTT captions. Lessons start as <strong>Draft</strong> for human verification before publishing.</p>
         <div class="form-row-2">
           <div class="form-group">
             <label for="prep-board-select" class="form-label">Board</label>
@@ -1846,7 +1846,7 @@
         </div>
         <div class="form-group">
           <label for="prep-topic-input" class="form-label">Concept Topic *</label>
-          <input type="text" id="prep-topic-input" class="form-control" required placeholder="e.g. Refraction of light through glass prism">
+          <input type="text" id="prep-topic-input" class="form-control" required placeholder="e.g. Kepler's Three Laws or Refraction of light through glass prism">
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0.75rem;">
           <div class="form-group">
@@ -1863,16 +1863,40 @@
           </div>
           <div class="form-group">
             <label for="prep-minutes-input" class="form-label">Target Minutes</label>
-            <input type="number" id="prep-minutes-input" class="form-control" min="1" max="15" value="4">
+            <input type="number" id="prep-minutes-input" class="form-control" min="1" max="15" value="2">
           </div>
         </div>
         <div class="form-group">
           <label for="prep-notes-input" class="form-label">Animation Focus Notes</label>
-          <input type="text" id="prep-notes-input" class="form-control" placeholder="e.g. Show step-by-step ray bending & textbook diagram labels">
+          <input type="text" id="prep-notes-input" class="form-control" placeholder="e.g. Show elliptical orbit + ray bending + textbook formulas">
         </div>
-        <button type="submit" id="prep-generate-btn" class="btn btn-primary">Generate Script, Storyboard &amp; VTT</button>
+        <button type="submit" id="prep-generate-btn" class="btn btn-primary">Generate AI Animated Video &amp; Script</button>
 
         <div id="prep-output-box" class="hidden" style="margin-top:1.15rem;border-top:1px solid var(--border-subtle);padding-top:1rem;">
+          <div class="form-group">
+            <label class="form-label" style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+              <span>Live Animated Concept Canvas (1280&times;720 Preview)</span>
+              <span id="prep-render-progress" style="font-size:0.8rem;color:var(--brand-accent,#08A9D6);font-weight:600;"></span>
+            </label>
+            <canvas id="prep-animation-canvas" width="1280" height="720" style="width:100%;height:auto;aspect-ratio:16/9;border-radius:12px;background:#0b1630;border:1px solid var(--border-subtle);display:block;"></canvas>
+            <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.65rem;align-items:center;">
+              <button type="button" id="prep-play-preview-btn" class="btn btn-sm btn-outline">Play Animation</button>
+              <button type="button" id="prep-stop-preview-btn" class="btn btn-sm btn-ghost">Stop</button>
+              <button type="button" id="prep-render-webm-btn" class="btn btn-sm btn-primary">Render Real Video (.webm)</button>
+            </div>
+          </div>
+
+          <div id="prep-rendered-video-box" class="hidden" style="margin-bottom:1rem;padding:0.85rem;border-radius:var(--radius-md);background:var(--bg-surface-muted);border:1px solid var(--border-subtle);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.5rem;">
+              <strong style="font-size:0.88rem;">Rendered Video Clip (.webm)</strong>
+              <span id="prep-rendered-file-meta" style="font-size:0.8rem;color:var(--text-muted);"></span>
+            </div>
+            <video id="prep-rendered-video-el" controls playsinline width="640" height="360" style="width:100%;height:auto;aspect-ratio:16/9;border-radius:10px;background:#000;"></video>
+            <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.6rem;">
+              <a id="prep-download-webm-link" href="#" download="lesson-animation.webm" class="btn btn-sm btn-outline">Download .webm</a>
+            </div>
+          </div>
+
           <div class="form-group">
             <label for="prep-script-out" class="form-label">Draft Narration Script (Editable)</label>
             <textarea id="prep-script-out" class="form-control" rows="4"></textarea>
@@ -1883,15 +1907,15 @@
           </div>
           <div class="form-group">
             <label for="prep-storyboard-out" class="form-label">Storyboard Scenes (JSON Preview)</label>
-            <pre id="prep-storyboard-out" style="max-height:160px;overflow:auto;padding:0.75rem;border-radius:var(--radius-md);background:var(--bg-body);border:1px solid var(--border-subtle);font-size:0.78rem;"></pre>
+            <pre id="prep-storyboard-out" style="max-height:140px;overflow:auto;padding:0.75rem;border-radius:var(--radius-md);background:var(--bg-body);border:1px solid var(--border-subtle);font-size:0.78rem;"></pre>
           </div>
           <label style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.75rem;font-weight:600;cursor:pointer;">
             <input type="checkbox" id="prep-verified-checkbox">
-            <span>I have reviewed and verified script accuracy against the official textbook</span>
+            <span>I have reviewed and verified animation &amp; script accuracy against the official textbook</span>
           </label>
           <div style="display:flex;gap:0.65rem;flex-wrap:wrap;">
             <button type="button" id="prep-save-draft-btn" class="btn btn-secondary btn-sm">Save Prep Kit</button>
-            <button type="button" id="prep-use-in-lesson-btn" class="btn btn-primary btn-sm">Use in New Lesson Draft &rarr;</button>
+            <button type="button" id="prep-use-in-lesson-btn" class="btn btn-primary btn-sm">Attach Video &amp; Use in Lesson Draft &rarr;</button>
           </div>
         </div>
       </div>
@@ -1910,7 +1934,8 @@
   <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
   <script defer src="../js/utils/ui.js?v=20261220"></script>
   <script defer src="../js/utils/video-player.js?v=20261218"></script>
-  <script defer src="../js/utils/admin-videos.js?v=20261218"></script>
+  <script defer src="../js/utils/ai-video-studio.js?v=20261218"></script>
+  <script defer src="../js/utils/admin-videos.js?v=20261219"></script>
   <script defer src="../js/pages/admin.js?v=20261221"></script>
 </body>
 </html>
