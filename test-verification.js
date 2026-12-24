@@ -872,6 +872,11 @@ testAsync('Infrastructure, Auth & Allowlist Hardening (Phase 4): serve.js XSS/CO
     const fnMatch = sqlText.match(/create or replace function public\.enforce_quiz_attempt_rate_limit[\s\S]*?\$\$;/)?.[0] || '';
     assert.ok(fnMatch.includes('and started_at >') && !fnMatch.includes('and created_at >'), 'enforce_quiz_attempt_rate_limit must query quiz_attempts.started_at, not created_at');
   });
+  const quizHtmlSrc = fs.readFileSync(path.join(__dirname, 'pages/quiz.html'), 'utf8');
+  const quizJsSrc = fs.readFileSync(path.join(__dirname, 'js/pages/quiz.js'), 'utf8');
+  assert.ok(quizHtmlSrc.includes('data-count="all"') && quizJsSrc.includes('resolveEffectiveCount'), 'Quiz tab must support Solve All Questions option');
+  const allowAllSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261224010000_allow_all_quiz_questions.sql'), 'utf8');
+  assert.ok(allowAllSql.includes('v_requested > 500') && schemaSql.includes('v_requested > 500'), 'start_quiz_attempt must allow Solve All Questions up to 500');
 });
 
 testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RLS, premium gate, upload magic-bytes & admin AI prep', async () => {

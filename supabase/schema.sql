@@ -1305,8 +1305,8 @@ begin
     raise exception 'Invalid difficulty filter.';
   end if;
 
-  if v_requested < 1 or v_requested > 50 then
-    raise exception 'Question count must be between 1 and 50.';
+  if v_requested < 1 or v_requested > 500 then
+    raise exception 'Question count must be between 1 and 500.';
   end if;
 
   if not exists (

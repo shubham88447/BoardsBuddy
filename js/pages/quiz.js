@@ -30,6 +30,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const setupNoticeEl = document.getElementById('quiz-setup-notice');
   const availableBadge = document.getElementById('quiz-available-badge');
   const countCards = document.querySelectorAll('.quiz-count-card');
+  const countAllNumberEl = document.getElementById('quiz-count-all-number');
   const countMessageEl = document.getElementById('quiz-count-message');
   const bookmarkQuizSetupBtn = document.getElementById('bookmark-quiz-setup-btn');
   const startQuizBtn = document.getElementById('start-quiz-btn');
@@ -84,8 +85,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   let activeChapters = [];
   let chapterQuestionCounts = {};
   let selectedChapterIds = new Set();
-  let selectedCount = null; // 5 | 10 | 20
+  let selectedCount = null; // numeric or 'all'
   let availableQuestionCount = 0;
+
+  function resolveEffectiveCount() {
+    if (selectedCount === 'all') return availableQuestionCount;
+    return Number(selectedCount) || 0;
+  }
 
   let activeAttempt = null; // { attemptId, guestToken, questions, answers, currentIndex, config }
   let lastQuizConfig = null;
@@ -290,6 +296,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       availableBadge.className = 'badge badge-secondary';
       availableBadge.textContent = 'Select chapters to check availability';
       countMessageEl.textContent = '';
+      if (countAllNumberEl) countAllNumberEl.textContent = 'All';
       selectedCount = null;
       countCards.forEach(c => {
         c.disabled = true;
@@ -313,6 +320,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       availableQuestionCount = 0;
     }
 
+    if (countAllNumberEl) {
+      countAllNumberEl.textContent = availableQuestionCount > 0 ? `All (${availableQuestionCount})` : 'All';
+    }
+
     if (availableQuestionCount === 0) {
       availableBadge.className = 'badge badge-warning';
       availableBadge.textContent = '0 Published Questions';
@@ -322,39 +333,43 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else {
       availableBadge.className = 'badge badge-success';
       availableBadge.textContent = `${availableQuestionCount} Published Question${availableQuestionCount === 1 ? '' : 's'} Available`;
-      if (availableQuestionCount < 5) {
-        countMessageEl.textContent = `Only ${availableQuestionCount} published question(s) are available for this selection (minimum 5 required). Select additional chapters or change difficulty.`;
-        countMessageEl.style.color = 'var(--warning-600)';
-        selectedCount = null;
+      countMessageEl.textContent = 'Choose 5, 10, 20, or Solve All available published questions.';
+      countMessageEl.style.color = 'var(--text-muted)';
+    }
+
+    countCards.forEach(card => {
+      const rawVal = card.dataset.count;
+      if (rawVal === 'all') {
+        card.disabled = availableQuestionCount < 1;
+        if (availableQuestionCount < 1 && selectedCount === 'all') selectedCount = null;
       } else {
-        countMessageEl.textContent = 'Choose 5, 10, or 20 questions based on available published questions.';
-        countMessageEl.style.color = 'var(--text-muted)';
-      }
-    }
-
-    countCards.forEach(card => {
-      const val = parseInt(card.dataset.count, 10);
-      const canSelect = availableQuestionCount >= val;
-      card.disabled = !canSelect;
-      if (!canSelect && selectedCount === val) {
-        selectedCount = null;
+        const val = parseInt(rawVal, 10);
+        const canSelect = availableQuestionCount >= val;
+        card.disabled = !canSelect;
+        if (!canSelect && selectedCount === val) {
+          selectedCount = null;
+        }
       }
     });
 
-    // Auto-select highest valid option <= 5 if none selected yet and >= 5 available
-    if (selectedCount === null && availableQuestionCount >= 5) {
-      selectedCount = 5;
+    // Auto-select 5 (or All when fewer than 5 are available) if none selected yet
+    if (selectedCount === null && availableQuestionCount >= 1) {
+      selectedCount = availableQuestionCount >= 5 ? 5 : 'all';
     }
 
     countCards.forEach(card => {
-      const val = parseInt(card.dataset.count, 10);
-      card.classList.toggle('active', val === selectedCount && !card.disabled);
+      const rawVal = card.dataset.count;
+      const isMatch = rawVal === 'all'
+        ? selectedCount === 'all'
+        : parseInt(rawVal, 10) === selectedCount;
+      card.classList.toggle('active', isMatch && !card.disabled);
     });
 
+    const eff = resolveEffectiveCount();
     if (bookmarkQuizSetupBtn) {
       bookmarkQuizSetupBtn.disabled = !(subjectId && chapterIds.length > 0 && availableQuestionCount > 0);
     }
-    startQuizBtn.disabled = !(selectedCount && availableQuestionCount >= selectedCount);
+    startQuizBtn.disabled = !(eff > 0 && availableQuestionCount >= eff);
   }
 
   /* ==========================================================================
@@ -418,7 +433,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (err) {
       UI.showToast(err.message || 'Failed to start quiz.', 'error');
     } finally {
-      startQuizBtn.disabled = !(selectedCount && availableQuestionCount >= selectedCount);
+      const eff = resolveEffectiveCount();
+      startQuizBtn.disabled = !(eff > 0 && availableQuestionCount >= eff);
     }
   }
 
@@ -797,20 +813,23 @@ document.addEventListener('DOMContentLoaded', async () => {
   countCards.forEach(card => {
     card.addEventListener('click', () => {
       if (card.disabled) return;
-      selectedCount = parseInt(card.dataset.count, 10);
+      const rawVal = card.dataset.count;
+      selectedCount = rawVal === 'all' ? 'all' : parseInt(rawVal, 10);
       countCards.forEach(c => c.classList.toggle('active', c === card));
-      startQuizBtn.disabled = !(selectedCount && availableQuestionCount >= selectedCount);
+      const eff = resolveEffectiveCount();
+      startQuizBtn.disabled = !(eff > 0 && availableQuestionCount >= eff);
     });
   });
 
   startQuizBtn.addEventListener('click', async () => {
-    if (!selectedCount || availableQuestionCount < selectedCount) return;
+    const eff = resolveEffectiveCount();
+    if (!eff || availableQuestionCount < eff) return;
     await launchQuiz({
       boardId: currentBoardId,
       classId: currentClassId,
       subjectId: subjectSelect.value,
       chapterIds: Array.from(selectedChapterIds),
-      questionCount: selectedCount,
+      questionCount: eff,
       difficulty: difficultySelect.value || 'mixed'
     });
   });
@@ -876,7 +895,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (bookmarkQuizSetupBtn) {
     bookmarkQuizSetupBtn.addEventListener('click', async () => {
       const subObj = activeSubjects.find(s => s.id === subjectSelect.value);
-      const countVal = selectedCount || (availableQuestionCount >= 10 ? 10 : Math.min(availableQuestionCount || 5, 5));
+      const countVal = resolveEffectiveCount() || (availableQuestionCount >= 10 ? 10 : availableQuestionCount);
       await handleSaveQuizBookmark({
         title: `${subObj ? subObj.name : 'Subject'} Quiz (${selectedChapterIds.size} Ch)`,
         boardId: currentBoardId,
@@ -958,10 +977,18 @@ document.addEventListener('DOMContentLoaded', async () => {
       renderChaptersGrid();
       renderSelectedChips();
       await updateQuestionAvailability();
-      if ([5, 10, 20].includes(preCount) && availableQuestionCount >= preCount) {
+      if (params.get('count') === 'all' && availableQuestionCount > 0) {
+        selectedCount = 'all';
+        countCards.forEach(c => c.classList.toggle('active', c.dataset.count === 'all' && !c.disabled));
+        startQuizBtn.disabled = false;
+      } else if ([5, 10, 20].includes(preCount) && availableQuestionCount >= preCount) {
         selectedCount = preCount;
         countCards.forEach(c => c.classList.toggle('active', parseInt(c.dataset.count, 10) === selectedCount && !c.disabled));
         startQuizBtn.disabled = !(selectedCount && availableQuestionCount >= selectedCount);
+      } else if (preCount > 0 && availableQuestionCount >= preCount) {
+        selectedCount = 'all';
+        countCards.forEach(c => c.classList.toggle('active', c.dataset.count === 'all' && !c.disabled));
+        startQuizBtn.disabled = false;
       }
     }
   }
