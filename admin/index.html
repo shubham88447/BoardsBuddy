@@ -368,7 +368,10 @@
               <select id="admin-chapter-subject-filter" class="form-select" style="width: auto;"></select>
             </div>
           </div>
-          <button class="btn btn-sm btn-primary" id="add-chapter-btn">+ Add Chapter</button>
+          <div style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+            <button class="btn btn-sm btn-secondary" id="open-bulk-chapter-btn">Bulk Upload Chapters</button>
+            <button class="btn btn-sm btn-primary" id="add-chapter-btn">+ Add Chapter</button>
+          </div>
         </div>
 
         <div class="table-container" style="margin-top: 0;">
@@ -1082,6 +1085,76 @@
         <button type="submit" class="btn btn-primary">Save Chapter</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- =====================================================================
+       MODAL 2B: Bulk Upload Chapters Dialog (Paste Lines or CSV / JSON)
+       ===================================================================== -->
+  <dialog id="chapter-bulk-modal" class="modal" style="max-width: 820px;">
+    <div class="modal-header">
+      <h3>Bulk Upload Chapters</h3>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="chapter-bulk-modal">&times;</button>
+    </div>
+    <div class="modal-body" style="max-height:76vh;overflow-y:auto;">
+      <p class="form-hint" style="margin-bottom:0.85rem;">
+        Choose the target Board, Class, and Subject, then either <strong>paste your syllabus chapter list</strong> (one chapter per line) or <strong>upload a CSV / JSON file</strong>.
+      </p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0.85rem;margin-bottom:0.85rem;">
+        <div class="form-group">
+          <label for="bulk-chap-board-select" class="form-label">Education Board *</label>
+          <select id="bulk-chap-board-select" class="form-select" required></select>
+        </div>
+        <div class="form-group">
+          <label for="bulk-chap-class-select" class="form-label">Class *</label>
+          <select id="bulk-chap-class-select" class="form-select" required></select>
+        </div>
+        <div class="form-group">
+          <label for="bulk-chap-subject-select" class="form-label">Subject *</label>
+          <select id="bulk-chap-subject-select" class="form-select" required></select>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="bulk-chap-paste-input" class="form-label">Quick Paste Chapter List (1 per line — auto-numbers or reads <code>1. Title | Description</code>)</label>
+        <textarea id="bulk-chap-paste-input" class="form-control" rows="5" placeholder="1. Linear Equations in Two Variables | Graphical & determinant methods&#10;2. Quadratic Equations | Factorization & formula method&#10;3. Arithmetic Progression&#10;4. Financial Planning"></textarea>
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;margin-top:0.5rem;">
+          <button type="button" id="bulk-chap-parse-paste-btn" class="btn btn-sm btn-outline">Preview Pasted Chapters</button>
+          <span class="form-hint" style="margin:0;">Supports plain lines, <code>1. Title</code>, or <code>1 | Title | Description</code></span>
+        </div>
+      </div>
+
+      <div class="form-group" style="border-top:1px solid var(--border-subtle);padding-top:0.85rem;">
+        <label for="bulk-chap-file-input" class="form-label">Or Upload CSV / JSON File (Columns: <code>chapter_number, title, description</code>)</label>
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+          <input type="file" id="bulk-chap-file-input" accept=".csv,.json,text/csv,application/json" style="flex:1;min-width:210px;">
+          <button type="button" id="download-chap-csv-btn" class="btn btn-sm btn-ghost">Download Sample CSV</button>
+        </div>
+      </div>
+
+      <label style="display:flex;align-items:center;gap:0.5rem;font-size:0.88rem;font-weight:600;margin-bottom:0.85rem;cursor:pointer;">
+        <input type="checkbox" id="bulk-chap-skip-existing" checked>
+        <span>Skip chapter numbers that already exist in this subject</span>
+      </label>
+
+      <div id="bulk-chap-summary" class="hidden" style="margin-bottom:0.75rem;font-size:0.875rem;"></div>
+      <div id="bulk-chap-preview-wrap" class="hidden" style="max-height:240px;overflow:auto;border:1px solid var(--border-subtle);border-radius:var(--radius-md);">
+        <table class="admin-table" style="margin:0;font-size:0.84rem;">
+          <thead>
+            <tr>
+              <th>Ch #</th>
+              <th>Chapter Title</th>
+              <th>Description</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="bulk-chap-preview-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" data-close-dialog="chapter-bulk-modal">Cancel</button>
+      <button type="button" id="bulk-chap-submit-btn" class="btn btn-primary" disabled>Import Valid Chapters</button>
+    </div>
   </dialog>
 
   <!-- =====================================================================
@@ -1936,13 +2009,13 @@
   <script defer src="../js/data/mock-seed.js?v=20261218"></script>
   <script defer src="../js/supabase-client.js?v=20261218"></script>
   <script defer src="../js/services/auth.js?v=20261218"></script>
-  <script defer src="../js/services/db.js?v=20261218"></script>
-  <script defer src="../js/services/storage.js?v=20261218"></script>
+  <script defer src="../js/services/db.js?v=20261224"></script>
+  <script defer src="../js/services/storage.js?v=20261224"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
   <script defer src="../js/utils/ui.js?v=20261220"></script>
-  <script defer src="../js/utils/video-player.js?v=20261218"></script>
-  <script defer src="../js/utils/ai-video-studio.js?v=20261218"></script>
+  <script defer src="../js/utils/video-player.js?v=20261224"></script>
+  <script defer src="../js/utils/ai-video-studio.js?v=20261224"></script>
   <script defer src="../js/utils/admin-videos.js?v=20261219"></script>
-  <script defer src="../js/pages/admin.js?v=20261221"></script>
+  <script defer src="../js/pages/admin.js?v=20261224"></script>
 </body>
 </html>

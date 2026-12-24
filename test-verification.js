@@ -972,13 +972,28 @@ testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RL
     { bucketName: 'video-assets' }
   );
   assert.strictEqual(validWebmMime, 'video/webm', 'StorageService must validate WebM EBML magic bytes');
+  const parsedVidPath = StorageService.parseStoragePath('video-assets/lessons/sample.webm');
+  assert.strictEqual(parsedVidPath?.bucket, 'video-assets', 'parseStoragePath must recognize video-assets bucket');
+  assert.strictEqual(parsedVidPath?.path, 'lessons/sample.webm', 'parseStoragePath must extract path inside video-assets');
+  assert.ok(!vpJs.includes('crossorigin="anonymous"'), 'HTML5 <video> should not force crossorigin=anonymous on signed range URLs');
 
   const studioJs = fs.readFileSync(path.join(__dirname, 'js/utils/ai-video-studio.js'), 'utf8');
   const studioSandbox = { window: {}, URL: { createObjectURL: () => 'blob:mock' } };
   vm.createContext(studioSandbox);
   vm.runInContext(studioJs, studioSandbox);
-  const demoPrep = studioSandbox.window.AiVideoStudio.generateLocalDemoPrep({ topic: 'Kepler Laws', board: 'MSBSHSE', className: 'Class 10', subject: 'Science' });
+  const demoPrep = studioSandbox.window.AiVideoStudio.generateLocalDemoPrep({ topic: 'Compound Microscope', board: 'MSBSHSE', className: 'Class 10', subject: 'Science' });
   assert.ok(Array.isArray(demoPrep.storyboard_json) && demoPrep.storyboard_json.length >= 4 && demoPrep.starter_vtt.startsWith('WEBVTT'));
+  assert.strictEqual(demoPrep.storyboard_json[0].visual_type, 'optics', 'Microscope topic should infer optics animated visualizer');
+  const formattedMath = studioSandbox.window.AiVideoStudio.formatCanvasMath('M = M_o \\times M_e');
+  assert.ok(formattedMath.includes('×') && !formattedMath.includes('\\times') && !formattedMath.includes('_o'), `Expected clean Unicode math, got: ${formattedMath}`);
+
+  // Bulk Upload Chapters checks
+  assert.ok(adminHtml.includes('id="chapter-bulk-modal"') && adminHtml.includes('id="open-bulk-chapter-btn"'), 'Admin must include Bulk Upload Chapters modal and button');
+  const bulkChapters = await DbService.bulkInsertChapters([
+    { subject_id: 'a3333333-3333-3333-3333-333333333333', chapter_number: 11, title: 'Bulk Optics Chapter', description: 'Microscope & lens formulas' },
+    { subject_id: 'a3333333-3333-3333-3333-333333333333', chapter_number: 12, title: 'Bulk Waves Chapter' }
+  ]);
+  assert.strictEqual(bulkChapters.length, 2, 'DbService.bulkInsertChapters must insert multiple validated chapters');
 
   const prepHandler = require('./api/ai-video-prep');
   let prepStatus = 0;

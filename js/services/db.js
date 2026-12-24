@@ -1355,6 +1355,63 @@ const DbService = (function () {
     }
   }
 
+  async function bulkInsertChapters(chaptersList) {
+    if (!Array.isArray(chaptersList) || !chaptersList.length) {
+      throw new Error('No valid chapters to import.');
+    }
+
+    const sanitizedRows = [];
+    const seenSubjectNums = new Set();
+    const allSubjects = await getSubjects(null, null, { activeOnly: false });
+    const validSubjectIds = new Set((allSubjects || []).map(s => s.id));
+    for (const item of chaptersList) {
+      const subjectId = String(item?.subject_id || '').trim();
+      const chapterNum = parseInt(item?.chapter_number, 10);
+      const title = String(item?.title || '').trim();
+      const description = item?.description ? String(item.description).trim() : null;
+
+      if (!subjectId || !validSubjectIds.has(subjectId)) {
+        throw new Error('Target Subject is invalid or does not exist.');
+      }
+      if (isNaN(chapterNum) || chapterNum < 1 || chapterNum > 100) {
+        throw new Error(`Invalid chapter number (${item?.chapter_number}) for "${title || 'Untitled'}". Must be 1–100.`);
+      }
+      if (title.length < 2 || title.length > 180) {
+        throw new Error(`Chapter title "${title}" must be between 2 and 180 characters.`);
+      }
+      const key = `${subjectId}::${chapterNum}`;
+      if (seenSubjectNums.has(key)) continue;
+      seenSubjectNums.add(key);
+
+      sanitizedRows.push({
+        id: generateUuid(),
+        subject_id: subjectId,
+        chapter_number: chapterNum,
+        title,
+        description,
+        is_active: item?.is_active !== false
+      });
+    }
+
+    if (!sanitizedRows.length) {
+      throw new Error('No unique valid chapters remained to import.');
+    }
+
+    if (bridge.isLive()) {
+      const { data, error } = await bridge.client
+        .from('chapters')
+        .insert(sanitizedRows)
+        .select();
+      if (error) throw error;
+      return data || sanitizedRows;
+    }
+
+    const existing = getLocalCollection(config.STORAGE_KEYS.MOCK_DB_CHAPTERS, mockSeed.chapters || []);
+    const updated = [...existing, ...sanitizedRows];
+    setLocalCollection(config.STORAGE_KEYS.MOCK_DB_CHAPTERS, updated);
+    return sanitizedRows;
+  }
+
   async function deleteChapter(id) {
     if (bridge.isLive()) {
       const { error } = await bridge.client.from('chapters').delete().eq('id', id);
@@ -3065,6 +3122,7 @@ const DbService = (function () {
     saveSubject: withCatalogInvalidation(saveSubject),
     deleteSubject: withCatalogInvalidation(deleteSubject),
     saveChapter: withCatalogInvalidation(saveChapter),
+    bulkInsertChapters: withCatalogInvalidation(bulkInsertChapters),
     deleteChapter: withCatalogInvalidation(deleteChapter),
     saveResource: withCatalogInvalidation(saveResource),
     deleteResource: withCatalogInvalidation(deleteResource),

@@ -1696,6 +1696,232 @@ const Admin = (function () {
       }
     });
 
+    // Bulk Upload Chapters Controller
+    let bulkChapterValidRows = [];
+
+    function parsePastedChapterLines(rawText, existingMaxNum = 0) {
+      const lines = String(rawText || '')
+        .split(/\r?\n/)
+        .map(l => l.trim())
+        .filter(Boolean);
+      let nextAutoNum = Math.max(1, existingMaxNum + 1);
+      return lines.map(line => {
+        const pipeParts = line.split('|').map(p => p.trim());
+        let num = null;
+        let title = '';
+        let description = '';
+
+        if (pipeParts.length >= 2 && /^\d{1,3}$/.test(pipeParts[0])) {
+          num = parseInt(pipeParts[0], 10);
+          title = pipeParts[1] || '';
+          description = pipeParts.slice(2).join(' | ');
+        } else {
+          const leadMatch = pipeParts[0].match(/^(\d{1,3})\s*[.):\-]\s*(.+)$/);
+          if (leadMatch) {
+            num = parseInt(leadMatch[1], 10);
+            title = leadMatch[2].trim();
+          } else {
+            num = nextAutoNum++;
+            title = pipeParts[0];
+          }
+          if (pipeParts.length >= 2) {
+            description = pipeParts.slice(1).join(' | ');
+          }
+        }
+        if (num >= nextAutoNum) nextAutoNum = num + 1;
+        return { chapter_number: num, title, description };
+      });
+    }
+
+    function previewBulkChapterRows(rawRows) {
+      const subjectId = document.getElementById('bulk-chap-subject-select')?.value || '';
+      const skipExisting = Boolean(document.getElementById('bulk-chap-skip-existing')?.checked);
+      const summaryEl = document.getElementById('bulk-chap-summary');
+      const wrapEl = document.getElementById('bulk-chap-preview-wrap');
+      const tbody = document.getElementById('bulk-chap-preview-tbody');
+      const submitBtn = document.getElementById('bulk-chap-submit-btn');
+
+      bulkChapterValidRows = [];
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Import Valid Chapters';
+      }
+
+      if (!subjectId) {
+        if (summaryEl) {
+          summaryEl.innerHTML = '<div class="form-error">Please select a target Board, Class, and Subject first.</div>';
+          summaryEl.classList.remove('hidden');
+        }
+        wrapEl?.classList.add('hidden');
+        return;
+      }
+
+      const existingNums = new Set(
+        (allChaptersCache || [])
+          .filter(c => c.subject_id === subjectId)
+          .map(c => Number(c.chapter_number))
+      );
+      const seenInBatch = new Set();
+      let readyCount = 0;
+      let skippedCount = 0;
+      let errorCount = 0;
+
+      const htmlRows = (rawRows || []).map(row => {
+        const chNum = parseInt(row.chapter_number ?? row.number ?? row.ch ?? row.chapter_no, 10);
+        const title = String(row.title ?? row.chapter_title ?? row.name ?? '').trim();
+        const desc = String(row.description ?? row.desc ?? '').trim();
+        let statusHtml = '<span class="badge badge-success">Ready</span>';
+        let valid = true;
+
+        if (isNaN(chNum) || chNum < 1 || chNum > 100) {
+          statusHtml = '<span class="badge badge-danger">Invalid # (1-100)</span>';
+          valid = false;
+          errorCount++;
+        } else if (title.length < 2 || title.length > 180) {
+          statusHtml = '<span class="badge badge-danger">Title 2-180 chars</span>';
+          valid = false;
+          errorCount++;
+        } else if (seenInBatch.has(chNum)) {
+          statusHtml = '<span class="badge badge-warning">Duplicate in list</span>';
+          valid = false;
+          skippedCount++;
+        } else if (skipExisting && existingNums.has(chNum)) {
+          statusHtml = '<span class="badge badge-warning">Exists (Skipped)</span>';
+          valid = false;
+          skippedCount++;
+        }
+
+        if (valid) {
+          seenInBatch.add(chNum);
+          readyCount++;
+          bulkChapterValidRows.push({
+            subject_id: subjectId,
+            chapter_number: chNum,
+            title,
+            description: desc || null,
+            is_active: true
+          });
+        }
+
+        return `
+          <tr>
+            <td><strong>${isNaN(chNum) ? '—' : chNum}</strong></td>
+            <td>${UI.escapeHtml(title || '(Missing)')}</td>
+            <td class="text-muted">${UI.escapeHtml(desc || '—')}</td>
+            <td>${statusHtml}</td>
+          </tr>
+        `;
+      });
+
+      if (tbody) tbody.innerHTML = htmlRows.join('');
+      if (summaryEl) {
+        summaryEl.innerHTML = `<strong>Preview:</strong> <span style="color:var(--success-600,#10b981);">${readyCount} ready</span> • <span style="color:var(--warning-500,#f59e0b);">${skippedCount} skipped</span> • <span style="color:var(--danger-500,#ef4444);">${errorCount} invalid</span>`;
+        summaryEl.classList.remove('hidden');
+      }
+      wrapEl?.classList.toggle('hidden', htmlRows.length === 0);
+      if (submitBtn) {
+        submitBtn.disabled = readyCount === 0;
+        submitBtn.textContent = readyCount > 0 ? `Import ${readyCount} Chapter${readyCount === 1 ? '' : 's'}` : 'Import Valid Chapters';
+      }
+    }
+
+    document.getElementById('open-bulk-chapter-btn')?.addEventListener('click', () => {
+      bulkChapterValidRows = [];
+      const bSel = document.getElementById('bulk-chap-board-select');
+      const cSel = document.getElementById('bulk-chap-class-select');
+      const sSel = document.getElementById('bulk-chap-subject-select');
+      const fb = document.getElementById('admin-chapter-board-filter')?.value;
+      const fc = document.getElementById('admin-chapter-class-filter')?.value;
+      const fs = document.getElementById('admin-chapter-subject-filter')?.value;
+      if (fb) bSel.value = fb;
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, isFilter: false });
+      if (fc) {
+        cSel.value = fc;
+        syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, isFilter: false });
+      }
+      if (fs) sSel.value = fs;
+
+      document.getElementById('bulk-chap-paste-input').value = '';
+      document.getElementById('bulk-chap-file-input').value = '';
+      document.getElementById('bulk-chap-summary')?.classList.add('hidden');
+      document.getElementById('bulk-chap-preview-wrap')?.classList.add('hidden');
+      const submitBtn = document.getElementById('bulk-chap-submit-btn');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Import Valid Chapters';
+      }
+      document.getElementById('chapter-bulk-modal').showModal();
+    });
+
+    ['bulk-chap-board-select', 'bulk-chap-class-select'].forEach(selId => {
+      document.getElementById(selId)?.addEventListener('change', () => {
+        syncCascadeSelects({
+          boardSel: document.getElementById('bulk-chap-board-select'),
+          classSel: document.getElementById('bulk-chap-class-select'),
+          subjectSel: document.getElementById('bulk-chap-subject-select'),
+          isFilter: false
+        });
+      });
+    });
+
+    document.getElementById('bulk-chap-parse-paste-btn')?.addEventListener('click', () => {
+      const subId = document.getElementById('bulk-chap-subject-select')?.value || '';
+      const maxExisting = (allChaptersCache || [])
+        .filter(c => c.subject_id === subId)
+        .reduce((mx, c) => Math.max(mx, Number(c.chapter_number) || 0), 0);
+      const parsed = parsePastedChapterLines(document.getElementById('bulk-chap-paste-input')?.value, maxExisting);
+      previewBulkChapterRows(parsed);
+    });
+
+    document.getElementById('bulk-chap-file-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        let rows = [];
+        if (file.name.toLowerCase().endsWith('.json') || file.type.includes('json')) {
+          const parsed = JSON.parse(text);
+          rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.chapters) ? parsed.chapters : []);
+        } else {
+          rows = parseCsvText(text);
+        }
+        previewBulkChapterRows(rows);
+      } catch (err) {
+        UI.showToast('Could not parse file: ' + err.message, 'error');
+      }
+    });
+
+    document.getElementById('download-chap-csv-btn')?.addEventListener('click', () => {
+      const csv = 'chapter_number,title,description\n1,"Linear Equations in Two Variables","Graphical and determinant (Cramer) method"\n2,"Quadratic Equations","Factorization, completing square and formula"\n3,"Arithmetic Progression","nth term and sum of first n terms"\n';
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'chapters_template.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+
+    document.getElementById('bulk-chap-submit-btn')?.addEventListener('click', async () => {
+      if (!bulkChapterValidRows.length) return;
+      const btn = document.getElementById('bulk-chap-submit-btn');
+      btn.disabled = true;
+      btn.textContent = 'Importing...';
+      try {
+        const inserted = await DbService.bulkInsertChapters(bulkChapterValidRows);
+        UI.showToast(`Imported ${inserted.length} chapter(s) successfully!`, 'success');
+        document.getElementById('chapter-bulk-modal').close();
+        await refreshHierarchyCaches();
+        await loadChapters();
+        await loadOverview();
+      } catch (err) {
+        UI.showToast('Bulk chapter import failed: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Import Valid Chapters';
+      }
+    });
+
     // Content Manager filters & modal cascade
     document.getElementById('admin-content-board-filter')?.addEventListener('change', () => {
       syncCascadeSelects({

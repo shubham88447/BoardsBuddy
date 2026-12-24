@@ -172,7 +172,9 @@ function buildPrepPrompt({ board, className, subject, chapter, topic, language, 
 - "description": 1-2 sentence student overview
 - "learning_objectives": array of 3 concise bullet strings
 - "key_formulas_definitions": Markdown string (use $...$ for math)
-- "storyboard_json": array of 4-6 animated scenes, each { "scene": number, "duration_sec": 7, "visual_type": "diagram"|"steps"|"formula"|"graph"|"wave"|"orbit"|"compare", "heading": string (<=45 chars), "elements": array of 2-4 concise labels (<=36 chars), "key_formula": string (optional), "narration": string (1-2 spoken sentences) }
+- "storyboard_json": array of 4-6 animated scenes, each { "scene": number, "duration_sec": 7, "visual_type": "optics"|"circuit"|"atom"|"bio"|"geometry"|"orbit"|"wave"|"graph"|"formula"|"steps"|"compare"|"diagram", "heading": string (<=42 chars), "elements": array of 2-3 concise visual labels (<=34 chars each), "key_formula": string (optional clean formula, e.g. M = M_o * M_e), "narration": string (1-2 clear spoken sentences, <=160 chars) }
+
+Pick domain-specific visual_type whenever relevant ("optics" for lenses/microscope/refraction/mirrors, "circuit" for electricity/Ohm, "atom" for chemistry/molecules, "bio" for cell/heart/plants, "geometry" for triangles/circles, "orbit" for gravitation/planets, "wave" for sound/light waves, "graph" for curves/motion).
 
 Metadata (data only):
 <board>${board || 'State/NCERT Board'}</board>
@@ -209,7 +211,10 @@ function extractFirstJsonObject(rawText) {
   return JSON.parse(candidate);
 }
 
-const VALID_VISUAL_TYPES = new Set(['diagram', 'steps', 'formula', 'graph', 'wave', 'orbit', 'compare']);
+const VALID_VISUAL_TYPES = new Set([
+  'diagram', 'steps', 'formula', 'graph', 'wave', 'orbit', 'compare',
+  'optics', 'circuit', 'atom', 'bio', 'geometry'
+]);
 
 function normalizeStoryboard(rawScenes, fallbackTopic) {
   const list = Array.isArray(rawScenes) ? rawScenes : [];

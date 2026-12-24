@@ -354,7 +354,7 @@ const StorageService = (function () {
     if (!raw) return null;
 
     const buckets = getBuckets();
-    const knownBuckets = [buckets.PUBLIC_MATERIALS, buckets.MATERIALS, buckets.THUMBNAILS];
+    const knownBuckets = [buckets.PUBLIC_MATERIALS, buckets.MATERIALS, buckets.THUMBNAILS, buckets.AVATARS, buckets.VIDEOS];
 
     // Check relative "bucket/path" format (used for private study-materials)
     const relMatch = raw.match(/^([a-z0-9_-]+)\/(.+)$/i);

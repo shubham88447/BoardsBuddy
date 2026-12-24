@@ -82,7 +82,6 @@ const VideoPlayer = (function () {
             height="720"
             playsinline
             preload="metadata"
-            crossorigin="anonymous"
             aria-label="${escapeHtml(title)}"
             ${safePoster ? `poster="${escapeHtml(safePoster)}"` : ''}
           ></video>
