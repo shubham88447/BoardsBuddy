@@ -866,6 +866,12 @@ testAsync('Infrastructure, Auth & Allowlist Hardening (Phase 4): serve.js XSS/CO
   const schemaSql = fs.readFileSync(path.join(__dirname, 'supabase/schema.sql'), 'utf8');
   assert.strictEqual((schemaSql.match(/create table public\.textbook_chapter_extracts/g) || []).length, 1, 'schema.sql must declare textbook_chapter_extracts exactly once');
   assert.ok(schemaSql.includes('protect_profile_email'), 'schema.sql must include protect_profile_email trigger');
+  const rateLimitSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261130000000_rate_limits_and_performance.sql'), 'utf8');
+  const quizFixSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261224000000_fix_quiz_rate_limit_started_at.sql'), 'utf8');
+  [rateLimitSql, quizFixSql, schemaSql].forEach(sqlText => {
+    const fnMatch = sqlText.match(/create or replace function public\.enforce_quiz_attempt_rate_limit[\s\S]*?\$\$;/)?.[0] || '';
+    assert.ok(fnMatch.includes('and started_at >') && !fnMatch.includes('and created_at >'), 'enforce_quiz_attempt_rate_limit must query quiz_attempts.started_at, not created_at');
+  });
 });
 
 testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RLS, premium gate, upload magic-bytes & admin AI prep', async () => {

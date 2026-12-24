@@ -422,6 +422,7 @@ create index idx_student_progress_user on public.student_progress(user_id);
 create index idx_quiz_questions_lookup on public.quiz_questions(board_id, class_id, subject_id, chapter_id, status, difficulty);
 create index idx_quiz_questions_chapter_status on public.quiz_questions(chapter_id, status);
 create index idx_quiz_attempts_user on public.quiz_attempts(user_id, submitted_at desc);
+create index idx_quiz_attempts_user_started on public.quiz_attempts(user_id, started_at desc);
 create index idx_quiz_responses_attempt on public.quiz_responses(attempt_id);
 create index idx_ai_usage_daily_user_date on public.ai_usage_daily(user_id, usage_date desc);
 create index idx_textbook_extracts_chapter on public.textbook_chapter_extracts(chapter_id);
@@ -548,6 +549,40 @@ create trigger trg_protect_profile_email
   before update on public.profiles
   for each row
   execute function public.protect_profile_email();
+
+-- Quiz Attempt Rate Limiting Trigger (uses quiz_attempts.started_at)
+create or replace function public.enforce_quiz_attempt_rate_limit()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_recent_attempts integer;
+begin
+  if new.user_id is not null and not public.is_admin() then
+    perform pg_advisory_xact_lock(hashtext('bb_quiz_user:' || new.user_id::text));
+
+    select count(*)
+    into v_recent_attempts
+    from public.quiz_attempts
+    where user_id = new.user_id
+      and started_at > (timezone('utc'::text, now()) - interval '10 minutes');
+
+    if v_recent_attempts >= 15 then
+      raise exception 'Rate limit exceeded: too many quiz sessions started recently. Please wait a few minutes.';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_quiz_attempt_rate_limit on public.quiz_attempts;
+create trigger trg_quiz_attempt_rate_limit
+  before insert on public.quiz_attempts
+  for each row
+  execute function public.enforce_quiz_attempt_rate_limit();
 
 -- ============================================================================
 -- 6. Row Level Security (RLS) Policies

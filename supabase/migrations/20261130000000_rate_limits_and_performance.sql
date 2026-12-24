@@ -10,6 +10,9 @@ create index if not exists idx_resources_board_class_type_pub
 create index if not exists idx_quiz_attempts_user_submitted
   on public.quiz_attempts(user_id, submitted_at desc);
 
+create index if not exists idx_quiz_attempts_user_started
+  on public.quiz_attempts(user_id, started_at desc);
+
 create index if not exists idx_contact_messages_email_created
   on public.contact_messages(lower(email), created_at desc);
 
@@ -93,7 +96,7 @@ begin
     into v_recent_attempts
     from public.quiz_attempts
     where user_id = new.user_id
-      and created_at > (timezone('utc'::text, now()) - interval '10 minutes');
+      and started_at > (timezone('utc'::text, now()) - interval '10 minutes');
 
     if v_recent_attempts >= 15 then
       raise exception 'Rate limit exceeded: too many quiz sessions started recently. Please wait a few minutes.';
