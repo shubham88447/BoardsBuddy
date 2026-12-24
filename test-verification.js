@@ -876,7 +876,7 @@ testAsync('Infrastructure, Auth & Allowlist Hardening (Phase 4): serve.js XSS/CO
   const quizJsSrc = fs.readFileSync(path.join(__dirname, 'js/pages/quiz.js'), 'utf8');
   assert.ok(quizHtmlSrc.includes('data-count="all"') && quizJsSrc.includes('resolveEffectiveCount'), 'Quiz tab must support Solve All Questions option');
   const allowAllSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261224010000_allow_all_quiz_questions.sql'), 'utf8');
-  assert.ok(allowAllSql.includes('v_requested > 500') && schemaSql.includes('v_requested > 500'), 'start_quiz_attempt must allow Solve All Questions up to 500');
+  assert.ok(allowAllSql.includes('v_requested > 1000') && schemaSql.includes('v_requested > 1000'), 'start_quiz_attempt must allow Solve All Questions up to 1000');
 });
 
 testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RLS, premium gate, upload magic-bytes & admin AI prep', async () => {
