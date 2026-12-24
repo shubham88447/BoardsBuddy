@@ -110,14 +110,37 @@ function getServerConfig() {
     geminiFallbackModels = geminiFallbackModels.slice(0, 3);
   }
   const rawGemmaThinking = cleanEnv(process.env.GEMMA_THINKING_LEVEL || 'MINIMAL').toUpperCase();
+  const geminiTtsModel = cleanEnv(process.env.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts').replace(/[^a-zA-Z0-9._-]/g, '') || 'gemini-2.5-flash-preview-tts';
   return {
     supabaseUrl: cleanEnv(process.env.SUPABASE_URL).replace(/\/+$/, ''),
     serviceRoleKey: cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY),
     geminiApiKey: cleanEnv(process.env.GEMINI_API_KEY),
     geminiModel,
     geminiFallbackModels,
+    geminiTtsModel,
     gemmaThinkingLevel: rawGemmaThinking === 'HIGH' ? 'HIGH' : 'MINIMAL'
   };
+}
+
+function pcmToWavBase64(pcmBase64, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
+  const pcmBuf = Buffer.from(pcmBase64, 'base64');
+  const byteRate = sampleRate * channels * (bitsPerSample / 8);
+  const blockAlign = channels * (bitsPerSample / 8);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcmBuf.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16); // PCM chunk size
+  header.writeUInt16LE(1, 20); // Linear PCM format
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcmBuf.length, 40);
+  return Buffer.concat([header, pcmBuf]).toString('base64');
 }
 
 function sanitizeText(v, maxLen = 200) {
@@ -345,6 +368,64 @@ async function handler(req, res) {
     return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
   }
 
+  if (body && body.action === 'tts') {
+    const narrationText = sanitizeText(body.text, 1500);
+    if (narrationText.length < 3) {
+      return sendJson(res, 400, { ok: false, error: 'Narration text is required for TTS audio generation.' });
+    }
+    const voiceName = String(body.voiceName || 'Kore').replace(/[^a-zA-Z0-9_-]/g, '') || 'Kore';
+    const ttsCandidates = Array.from(new Set([cfg.geminiTtsModel, 'gemini-2.5-flash-preview-tts']));
+
+    for (const ttsModel of ttsCandidates) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 9000);
+      try {
+        const ttsEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(ttsModel)}:generateContent`;
+        const ttsResp = await fetch(ttsEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.geminiApiKey },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: `Read clearly in an encouraging educational tutor voice: ${narrationText}` }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: { prebuiltVoiceConfig: { voiceName } }
+              }
+            }
+          })
+        });
+        clearTimeout(timer);
+        const ttsData = await ttsResp.json().catch(() => null);
+        if (!ttsResp.ok) {
+          console.warn('[AI Video TTS] Model error:', ttsModel, ttsResp.status, ttsData?.error?.status || '');
+          continue;
+        }
+        const audioPart = (ttsData?.candidates?.[0]?.content?.parts || []).find(p => p?.inlineData?.data);
+        if (!audioPart) continue;
+        const rawMime = String(audioPart.inlineData.mimeType || 'audio/L16;rate=24000');
+        const rateMatch = rawMime.match(/rate=(\d+)/i);
+        const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+        const isWavOrMp3 = /audio\/(wav|mp3|mpeg|ogg|webm)/i.test(rawMime);
+        const outBase64 = isWavOrMp3 ? audioPart.inlineData.data : pcmToWavBase64(audioPart.inlineData.data, sampleRate);
+        return sendJson(res, 200, {
+          ok: true,
+          audioBase64: outBase64,
+          mimeType: isWavOrMp3 ? rawMime : 'audio/wav',
+          modelUsed: ttsModel
+        });
+      } catch (ttsErr) {
+        clearTimeout(timer);
+        console.warn('[AI Video TTS] Request error:', ttsModel, ttsErr.message);
+      }
+    }
+    return sendJson(res, 502, {
+      ok: false,
+      fallbackToBrowser: true,
+      error: 'AI TTS voiceover is unavailable on this API key/model; browser synced Voice Narrator or audio file upload can be used instead.'
+    });
+  }
+
   const topic = sanitizeText(body.topic, 200);
   if (topic.length < 3) {
     return sendJson(res, 400, { ok: false, error: 'Please provide a concept topic (at least 3 characters).' });
@@ -455,7 +536,8 @@ handler._internals = {
   isAllowedOrigin,
   readJsonBody,
   buildPrepPrompt,
-  parseAiPrepJson
+  parseAiPrepJson,
+  pcmToWavBase64
 };
 
 module.exports = handler;

@@ -124,6 +124,7 @@ const VideoPlayer = (function () {
               <select id="ac-sub-select" class="ac-ctrl-select" aria-label="Subtitles">
                 <option value="off">CC: Off</option>
               </select>
+              <button type="button" class="ac-ctrl-btn" id="ac-voice-btn" aria-label="Toggle AI explanation voiceover" aria-pressed="false" title="Speaks subtitle explanation when video has no embedded audio track">Voice: Auto</button>
               <button type="button" class="ac-ctrl-btn" id="ac-fs-btn" aria-label="Toggle fullscreen">Fullscreen</button>
             </div>
           </div>
@@ -152,8 +153,94 @@ const VideoPlayer = (function () {
     const totTimeEl = container.querySelector('#ac-tot-time');
     const speedSel = container.querySelector('#ac-speed-select');
     const subSel = container.querySelector('#ac-sub-select');
+    const voiceBtn = container.querySelector('#ac-voice-btn');
     const fsBtn = container.querySelector('#ac-fs-btn');
     const liveEl = container.querySelector('#ac-player-live');
+
+    let voiceMode = 'auto'; // 'auto' | 'on' | 'off'
+    let lastSpokenCueKey = '';
+    const parsedCues = [];
+
+    function parseVttTimestamp(ts) {
+      const clean = String(ts || '').trim().replace(',', '.');
+      const parts = clean.split(':');
+      if (parts.length === 3) {
+        return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2]);
+      }
+      if (parts.length === 2) {
+        return Number(parts[0]) * 60 + Number(parts[1]);
+      }
+      return Number(clean) || 0;
+    }
+
+    function parseVttCues(vttText) {
+      const out = [];
+      const blocks = String(vttText || '').replace(/\r\n/g, '\n').split(/\n{2,}/);
+      for (const blk of blocks) {
+        const lines = blk.split('\n').map(l => l.trim()).filter(Boolean);
+        const arrowIdx = lines.findIndex(l => l.includes('-->'));
+        if (arrowIdx === -1) continue;
+        const [rawStart, rawEnd] = lines[arrowIdx].split('-->').map(s => s.trim().split(/\s+/)[0]);
+        const text = lines.slice(arrowIdx + 1).join(' ').replace(/<[^>]+>/g, '').trim();
+        if (!text) continue;
+        out.push({ start: parseVttTimestamp(rawStart), end: parseVttTimestamp(rawEnd), text });
+      }
+      return out;
+    }
+
+    function videoHasEmbeddedAudio() {
+      if (!video) return false;
+      if (typeof video.mozHasAudio === 'boolean') return video.mozHasAudio;
+      if (video.audioTracks && video.audioTracks.length > 0) return true;
+      if (typeof video.webkitAudioDecodedByteCount === 'number' && video.webkitAudioDecodedByteCount > 0) return true;
+      return false;
+    }
+
+    function stopSpeech() {
+      try {
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+      } catch (_) {}
+    }
+
+    function syncVoiceUi() {
+      if (!voiceBtn) return;
+      const supported = typeof window !== 'undefined' && 'speechSynthesis' in window && parsedCues.length > 0;
+      voiceBtn.style.display = supported ? '' : 'none';
+      const label = voiceMode === 'on' ? 'Voice: On' : (voiceMode === 'off' ? 'Voice: Off' : 'Voice: Auto');
+      voiceBtn.textContent = label;
+      voiceBtn.setAttribute('aria-pressed', voiceMode === 'off' ? 'false' : 'true');
+    }
+
+    function speakText(text, srclang = 'en') {
+      if (!text || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.rate = Math.max(0.75, Math.min(2, Number(video.playbackRate) || 1));
+        utter.volume = video.muted ? 0 : (Number(video.volume) ?? 1);
+        const lc = String(srclang || 'en').toLowerCase();
+        if (lc.startsWith('hi')) utter.lang = 'hi-IN';
+        else if (lc.startsWith('mr')) utter.lang = 'mr-IN';
+        else utter.lang = 'en-IN';
+        window.speechSynthesis.speak(utter);
+      } catch (_) {}
+    }
+
+    function maybeSpeakCueAt(curTime) {
+      if (destroyed || !parsedCues.length || !video || video.paused || video.muted) return;
+      if (voiceMode === 'off') return;
+      if (voiceMode === 'auto' && videoHasEmbeddedAudio()) return;
+
+      const activeCue = parsedCues.find(c => curTime >= c.start && curTime < c.end);
+      if (!activeCue) return;
+      const key = `${activeCue.start}:${activeCue.text}`;
+      if (key === lastSpokenCueKey) return;
+      lastSpokenCueKey = key;
+      const chosenLang = (subSel && subSel.value !== 'off') ? subSel.value : (subtitles[0]?.srclang || 'en');
+      speakText(activeCue.text, chosenLang);
+    }
 
     function announce(msg) {
       if (!liveEl) return;
@@ -214,6 +301,10 @@ const VideoPlayer = (function () {
           const vttBody = String(sub.vtt_content).trim().startsWith('WEBVTT')
             ? String(sub.vtt_content).trim()
             : `WEBVTT\n\n${String(sub.vtt_content).trim()}`;
+          if (idx === 0 || sub.is_default) {
+            parsedCues.length = 0;
+            parsedCues.push(...parseVttCues(vttBody));
+          }
           const blob = new Blob([vttBody], { type: 'text/vtt' });
           trackSrc = URL.createObjectURL(blob);
           trackBlobUrls.push(trackSrc);
@@ -243,9 +334,16 @@ const VideoPlayer = (function () {
           const tr = video.textTracks[i];
           tr.mode = (chosen !== 'off' && tr.language === chosen) ? 'showing' : 'disabled';
         }
+        const matchSub = validTracks.find(s => (s.srclang || 'en') === chosen);
+        if (matchSub?.vtt_content) {
+          parsedCues.length = 0;
+          parsedCues.push(...parseVttCues(matchSub.vtt_content));
+          lastSpokenCueKey = '';
+        }
       };
       subSel.addEventListener('change', applyTrackSelection);
       setTimeout(applyTrackSelection, 50);
+      syncVoiceUi();
     }
 
     async function attachSource() {
@@ -302,14 +400,23 @@ const VideoPlayer = (function () {
       loadingEl?.classList.add('hidden');
       lastTickMediaTime = video.currentTime;
       syncPlayUi();
+      maybeSpeakCueAt(video.currentTime || 0);
     });
     video.addEventListener('pause', () => {
       syncPlayUi();
+      stopSpeech();
+      lastSpokenCueKey = '';
       flushProgress(true);
     });
     video.addEventListener('ended', () => {
       syncPlayUi();
+      stopSpeech();
+      lastSpokenCueKey = '';
       flushProgress(true);
+    });
+    video.addEventListener('seeked', () => {
+      lastSpokenCueKey = '';
+      if (!video.paused) maybeSpeakCueAt(video.currentTime || 0);
     });
     video.addEventListener('loadedmetadata', () => {
       loadingEl?.classList.add('hidden');
@@ -337,6 +444,7 @@ const VideoPlayer = (function () {
         }
       }
       lastTickMediaTime = cur;
+      maybeSpeakCueAt(cur);
       flushProgress(false);
     });
     video.addEventListener('error', () => {
@@ -377,6 +485,15 @@ const VideoPlayer = (function () {
       video.muted = !video.muted;
       muteBtn.setAttribute('aria-pressed', video.muted ? 'true' : 'false');
       muteBtn.textContent = video.muted ? 'Muted' : 'Audio';
+      if (video.muted) stopSpeech();
+    });
+    voiceBtn?.addEventListener('click', () => {
+      voiceMode = voiceMode === 'auto' ? 'on' : (voiceMode === 'on' ? 'off' : 'auto');
+      syncVoiceUi();
+      lastSpokenCueKey = '';
+      if (voiceMode === 'off') stopSpeech();
+      else if (!video.paused) maybeSpeakCueAt(video.currentTime || 0);
+      announce(`Explanation voiceover set to ${voiceMode}`);
     });
     volSlider.addEventListener('input', () => {
       const v = Number(volSlider.value);
@@ -433,6 +550,7 @@ const VideoPlayer = (function () {
       },
       destroy() {
         flushProgress(true);
+        stopSpeech();
         destroyed = true;
         document.removeEventListener('visibilitychange', handleVisibility);
         window.removeEventListener('pagehide', handlePageHide);

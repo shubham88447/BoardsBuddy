@@ -906,8 +906,31 @@ const AiVideoStudio = (function () {
     ctx.restore();
   }
 
+  function stopSpeechPreview() {
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    } catch (_) {}
+  }
+
+  function speakPreviewScene(text, language = 'English') {
+    if (!text || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(String(text));
+      const lc = String(language || 'en').toLowerCase();
+      if (lc.includes('hi')) utter.lang = 'hi-IN';
+      else if (lc.includes('mr')) utter.lang = 'mr-IN';
+      else utter.lang = 'en-IN';
+      utter.rate = 1.0;
+      window.speechSynthesis.speak(utter);
+    } catch (_) {}
+  }
+
   function stopPreview() {
     previewPlaying = false;
+    stopSpeechPreview();
     if (previewRafId) {
       cancelAnimationFrame(previewRafId);
       previewRafId = null;
@@ -923,7 +946,7 @@ const AiVideoStudio = (function () {
     renderFrame(ctx, prep, timeline, elapsedSec);
   }
 
-  function playPreview({ canvas, prep, onProgress, onEnded }) {
+  function playPreview({ canvas, prep, speakPreview = true, onProgress, onEnded }) {
     stopPreview();
     if (!canvas || !prep) return;
     canvas.width = WIDTH;
@@ -931,12 +954,20 @@ const AiVideoStudio = (function () {
     const ctx = canvas.getContext('2d');
     const timeline = buildTimeline(prep);
     const startTs = performance.now();
+    let lastSceneNum = -1;
     previewPlaying = true;
 
     function tick(now) {
       if (!previewPlaying) return;
       const elapsed = (now - startTs) / 1000;
       renderFrame(ctx, prep, timeline, elapsed);
+
+      const curScene = timeline.scenes.find(s => elapsed >= s.start_sec && elapsed < s.end_sec);
+      if (speakPreview && curScene && curScene.scene !== lastSceneNum) {
+        lastSceneNum = curScene.scene;
+        speakPreviewScene(curScene.narration, prep?.language || 'English');
+      }
+
       if (typeof onProgress === 'function') {
         onProgress(Math.min(100, Math.round((elapsed / timeline.totalDuration) * 100)), elapsed, timeline.totalDuration);
       }
@@ -952,16 +983,21 @@ const AiVideoStudio = (function () {
     previewRafId = requestAnimationFrame(tick);
   }
 
-  function selectSupportedMimeType() {
+  function selectSupportedMimeType(hasAudio = false) {
     if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
       return '';
     }
-    const candidates = [
-      'video/webm;codecs=vp9',
-      'video/webm;codecs=vp8',
-      'video/webm'
-    ];
+    const candidates = hasAudio
+      ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+      : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
     return candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+  }
+
+  function base64ToArrayBuffer(b64) {
+    const bin = atob(String(b64 || ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
   }
 
   function slugify(text) {
@@ -982,14 +1018,10 @@ const AiVideoStudio = (function () {
     });
   }
 
-  async function renderWebmVideo({ canvas, prep, onProgress }) {
+  async function renderWebmVideo({ canvas, prep, audioClips = null, fullAudioFile = null, onProgress }) {
     stopPreview();
     if (!canvas || typeof canvas.captureStream !== 'function') {
       throw new Error('Your browser does not support HTML5 Canvas stream capture.');
-    }
-    const mimeType = selectSupportedMimeType();
-    if (!mimeType) {
-      throw new Error('Browser WebM MediaRecorder is unavailable. Please use Chrome, Edge, or Firefox.');
     }
 
     canvas.width = WIDTH;
@@ -999,10 +1031,77 @@ const AiVideoStudio = (function () {
     const slug = slugify(prep?.title || prep?.topic);
     const chunks = [];
 
-    const stream = canvas.captureStream(FPS);
-    const recorder = new MediaRecorder(stream, {
+    let audioCtx = null;
+    let audioDest = null;
+    const scheduledClips = [];
+    let fullAudioBuffer = null;
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx && (Array.isArray(audioClips) && audioClips.some(Boolean) || fullAudioFile)) {
+      audioCtx = new AudioCtx();
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume().catch(() => {});
+      }
+      audioDest = audioCtx.createMediaStreamDestination();
+
+      if (fullAudioFile) {
+        const arrBuf = await fullAudioFile.arrayBuffer();
+        fullAudioBuffer = await audioCtx.decodeAudioData(arrBuf.slice(0));
+        if (fullAudioBuffer.duration > timeline.totalDuration) {
+          const extraPerScene = (fullAudioBuffer.duration - timeline.totalDuration) / timeline.scenes.length;
+          let cur = 0;
+          timeline.scenes.forEach(s => {
+            s.duration_sec = Number((s.duration_sec + extraPerScene + 0.2).toFixed(2));
+            s.start_sec = cur;
+            cur += s.duration_sec;
+            s.end_sec = cur;
+          });
+          timeline.totalDuration = cur;
+        }
+      } else if (Array.isArray(audioClips)) {
+        let cur = 0;
+        for (let i = 0; i < timeline.scenes.length; i++) {
+          const sc = timeline.scenes[i];
+          const clip = audioClips[i];
+          let decoded = null;
+          if (clip?.audioBase64) {
+            try {
+              const rawBuf = base64ToArrayBuffer(clip.audioBase64);
+              decoded = await audioCtx.decodeAudioData(rawBuf);
+            } catch (_) {}
+          }
+          if (decoded) {
+            sc.duration_sec = Math.max(sc.duration_sec, Number((decoded.duration + 0.7).toFixed(2)));
+          }
+          sc.start_sec = cur;
+          cur += sc.duration_sec;
+          sc.end_sec = cur;
+          if (decoded) {
+            scheduledClips.push({ offsetSec: sc.start_sec + 0.2, buffer: decoded });
+          }
+        }
+        timeline.totalDuration = Math.max(4, cur);
+      }
+    }
+
+    const audioTracks = audioDest ? audioDest.stream.getAudioTracks() : [];
+    const hasAudio = audioTracks.length > 0 && (scheduledClips.length > 0 || Boolean(fullAudioBuffer));
+    const mimeType = selectSupportedMimeType(hasAudio);
+    if (!mimeType) {
+      if (audioCtx) audioCtx.close().catch(() => {});
+      throw new Error('Browser WebM MediaRecorder is unavailable. Please use Chrome, Edge, or Firefox.');
+    }
+
+    const canvasStream = canvas.captureStream(FPS);
+    const combinedTracks = hasAudio
+      ? [...canvasStream.getVideoTracks(), ...audioTracks]
+      : canvasStream.getVideoTracks();
+    const combinedStream = new MediaStream(combinedTracks);
+
+    const recorder = new MediaRecorder(combinedStream, {
       mimeType,
-      videoBitsPerSecond: 1400000
+      videoBitsPerSecond: 1400000,
+      ...(hasAudio ? { audioBitsPerSecond: 96000 } : {})
     });
 
     const recordedPromise = new Promise((resolve, reject) => {
@@ -1021,6 +1120,23 @@ const AiVideoStudio = (function () {
     const thumbnailFile = await captureCanvasPngFile(canvas, slug);
 
     recorder.start(250);
+    if (audioCtx && audioDest && hasAudio) {
+      const baseAudioTime = audioCtx.currentTime + 0.05;
+      if (fullAudioBuffer) {
+        const srcNode = audioCtx.createBufferSource();
+        srcNode.buffer = fullAudioBuffer;
+        srcNode.connect(audioDest);
+        srcNode.start(baseAudioTime);
+      } else {
+        scheduledClips.forEach(({ offsetSec, buffer }) => {
+          const srcNode = audioCtx.createBufferSource();
+          srcNode.buffer = buffer;
+          srcNode.connect(audioDest);
+          srcNode.start(baseAudioTime + offsetSec);
+        });
+      }
+    }
+
     const startMs = performance.now();
 
     await new Promise((resolve) => {
@@ -1041,15 +1157,26 @@ const AiVideoStudio = (function () {
 
     recorder.stop();
     const videoFile = await recordedPromise;
-    stream.getTracks().forEach(t => t.stop());
+    combinedStream.getTracks().forEach(t => t.stop());
+    if (audioCtx) audioCtx.close().catch(() => {});
     if (typeof onProgress === 'function') onProgress(100, timeline.totalDuration, timeline.totalDuration);
+
+    const updatedCues = timeline.scenes.map(sc => ({
+      start_sec: Math.round(sc.start_sec),
+      end_sec: Math.round(sc.end_sec),
+      text: sc.narration,
+      tone: 'clear'
+    }));
 
     return {
       videoFile,
       videoBlobUrl: URL.createObjectURL(videoFile),
       thumbnailFile,
       thumbnailBlobUrl: thumbnailFile ? URL.createObjectURL(thumbnailFile) : '',
-      durationSeconds: Math.round(timeline.totalDuration)
+      durationSeconds: Math.round(timeline.totalDuration),
+      hasEmbeddedAudio: hasAudio,
+      cuesJson: updatedCues,
+      starterVtt: buildVttFromCues(updatedCues)
     };
   }
 
@@ -1057,6 +1184,7 @@ const AiVideoStudio = (function () {
     WIDTH,
     HEIGHT,
     formatCanvasMath,
+    buildVttFromCues,
     buildTimeline,
     generateLocalDemoPrep,
     renderStillFrame,

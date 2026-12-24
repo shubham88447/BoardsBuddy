@@ -10,6 +10,8 @@ const AdminVideos = (function () {
   let previewPlayer = null;
   let activePrepDraft = null;
   let renderedMedia = null;
+  let prepAudioClips = null;
+  let prepFullAudioFile = null;
   let ctx = {
     getBoards: () => [],
     getClasses: () => [],
@@ -574,9 +576,11 @@ const AdminVideos = (function () {
       const canvas = document.getElementById('prep-animation-canvas');
       if (!activePrepDraft || !canvas || !window.AiVideoStudio) return;
       const prog = document.getElementById('prep-render-progress');
+      const speakPreview = Boolean(document.getElementById('prep-voice-preview-cb')?.checked);
       window.AiVideoStudio.playPreview({
         canvas,
         prep: activePrepDraft,
+        speakPreview,
         onProgress: (pct, elapsed, total) => {
           if (prog) prog.textContent = `Previewing Animation: ${Math.floor(elapsed)}s / ${Math.floor(total)}s (${pct}%)`;
         },
@@ -590,6 +594,60 @@ const AdminVideos = (function () {
       if (window.AiVideoStudio) window.AiVideoStudio.stopPreview();
       const prog = document.getElementById('prep-render-progress');
       if (prog) prog.textContent = 'Preview paused';
+    });
+
+    document.getElementById('prep-audio-file-input')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      prepFullAudioFile = file;
+      prepAudioClips = null;
+      const statusEl = document.getElementById('prep-audio-status');
+      if (statusEl) statusEl.textContent = `Attached voiceover track: ${file.name} — ready to mix into .webm video.`;
+      UI.showToast('Audio track attached! Click Render Real Video (.webm) to embed it.', 'success');
+      e.target.value = '';
+    });
+
+    document.getElementById('prep-gen-audio-btn')?.addEventListener('click', async () => {
+      if (!activePrepDraft?.storyboard_json?.length) return;
+      const genAudioBtn = document.getElementById('prep-gen-audio-btn');
+      const statusEl = document.getElementById('prep-audio-status');
+      if (genAudioBtn) {
+        genAudioBtn.disabled = true;
+        genAudioBtn.textContent = 'Generating AI Voice...';
+      }
+      try {
+        const token = await AuthService.getAccessToken();
+        if (!token) {
+          throw new Error('AI server voiceover requires live Admin login. You can attach an MP3/WAV file, or students still get automatic synced Voice: Auto playback.');
+        }
+        const scenes = activePrepDraft.storyboard_json;
+        const clips = [];
+        for (let i = 0; i < scenes.length; i++) {
+          if (statusEl) statusEl.textContent = `Synthesizing AI explanation voiceover (${i + 1}/${scenes.length})...`;
+          const resp = await fetch('/api/ai-video-prep', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ action: 'tts', text: scenes[i].narration || scenes[i].heading })
+          });
+          const data = await resp.json().catch(() => null);
+          if (!resp.ok || !data?.ok || !data?.audioBase64) {
+            throw new Error(data?.error || 'AI TTS voice generation unavailable right now.');
+          }
+          clips.push({ audioBase64: data.audioBase64, mimeType: data.mimeType || 'audio/wav' });
+        }
+        prepAudioClips = clips;
+        prepFullAudioFile = null;
+        if (statusEl) statusEl.textContent = `AI Voiceover ready for all ${clips.length} scenes! Click Render Real Video (.webm) to bake audio into the video.`;
+        UI.showToast('AI explanation audio ready! Now click Render Real Video (.webm).', 'success');
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err.message;
+        UI.showToast(err.message, 'warning');
+      } finally {
+        if (genAudioBtn) {
+          genAudioBtn.disabled = false;
+          genAudioBtn.textContent = 'Generate AI Voiceover Audio';
+        }
+      }
     });
 
     document.getElementById('prep-render-webm-btn')?.addEventListener('click', async () => {
@@ -610,20 +668,29 @@ const AdminVideos = (function () {
         const result = await window.AiVideoStudio.renderWebmVideo({
           canvas,
           prep: activePrepDraft,
+          audioClips: prepAudioClips,
+          fullAudioFile: prepFullAudioFile,
           onProgress: (pct, elapsed, total) => {
             if (prog) prog.textContent = `Rendering .webm Video: ${Math.floor(elapsed)}s / ${Math.floor(total)}s (${pct}%)`;
           }
         });
         renderedMedia = result;
+        if (result.starterVtt) {
+          activePrepDraft.starter_vtt = result.starterVtt;
+          activePrepDraft.voiceover_cues_json = result.cuesJson;
+          const vttEl = document.getElementById('prep-vtt-out');
+          if (vttEl) vttEl.value = result.starterVtt;
+        }
         const sizeMb = (result.videoFile.size / (1024 * 1024)).toFixed(2);
+        const audioTag = result.hasEmbeddedAudio ? 'With Embedded Voiceover Audio' : 'Silent Visual + Synced Captions';
         if (videoEl) videoEl.src = result.videoBlobUrl;
         if (dlLink) {
           dlLink.href = result.videoBlobUrl;
           dlLink.download = result.videoFile.name;
         }
-        if (metaEl) metaEl.textContent = `${result.videoFile.name} • ${sizeMb} MB / 20 MB limit • ${result.durationSeconds}s`;
+        if (metaEl) metaEl.textContent = `${result.videoFile.name} • ${sizeMb} MB / 20 MB • ${result.durationSeconds}s • ${audioTag}`;
         renderedBox?.classList.remove('hidden');
-        if (prog) prog.textContent = `Video ready (${sizeMb} MB WebM)!`;
+        if (prog) prog.textContent = `Video ready (${sizeMb} MB WebM • ${audioTag})!`;
         UI.showToast('Animated WebM video generated! Preview, download, or attach to Lesson Draft.', 'success');
       } catch (err) {
         if (prog) prog.textContent = 'Render failed';
@@ -684,6 +751,7 @@ const AdminVideos = (function () {
         window.AiVideoStudio.playPreview({
           canvas,
           prep: activePrepDraft,
+          speakPreview: Boolean(document.getElementById('prep-voice-preview-cb')?.checked),
           onProgress: (pct, elapsed, total) => {
             if (prog) prog.textContent = `Previewing Animation: ${Math.floor(elapsed)}s / ${Math.floor(total)}s (${pct}%)`;
           },
@@ -702,6 +770,8 @@ const AdminVideos = (function () {
         return;
       }
       renderedMedia = null;
+      prepAudioClips = null;
+      prepFullAudioFile = null;
       document.getElementById('prep-rendered-video-box')?.classList.add('hidden');
       const templatePrep = window.AiVideoStudio.generateLocalDemoPrep(meta.reqPayload);
       populateAndPlayPrepDraft(templatePrep, meta);
@@ -716,6 +786,10 @@ const AdminVideos = (function () {
       const errBox = document.getElementById('prep-error-box');
       const errText = document.getElementById('prep-error-text');
       renderedMedia = null;
+      prepAudioClips = null;
+      prepFullAudioFile = null;
+      const audioStatusEl = document.getElementById('prep-audio-status');
+      if (audioStatusEl) audioStatusEl.textContent = 'No voiceover audio track attached yet (students still hear synced WebVTT Voice: Auto explanations, or generate/attach voiceover above to bake audio into the .webm file).';
       renderedBox?.classList.add('hidden');
       errBox?.classList.add('hidden');
       if (window.AiVideoStudio) window.AiVideoStudio.stopPreview();

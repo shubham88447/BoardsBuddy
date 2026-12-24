@@ -976,6 +976,7 @@ testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RL
   assert.strictEqual(parsedVidPath?.bucket, 'video-assets', 'parseStoragePath must recognize video-assets bucket');
   assert.strictEqual(parsedVidPath?.path, 'lessons/sample.webm', 'parseStoragePath must extract path inside video-assets');
   assert.ok(!vpJs.includes('crossorigin="anonymous"'), 'HTML5 <video> should not force crossorigin=anonymous on signed range URLs');
+  assert.ok(vpJs.includes('ac-voice-btn') && vpJs.includes('parseVttCues') && vpJs.includes('speechSynthesis'), 'VideoPlayer must include synced Voice: Auto explanation narrator');
 
   const studioJs = fs.readFileSync(path.join(__dirname, 'js/utils/ai-video-studio.js'), 'utf8');
   const studioSandbox = { window: {}, URL: { createObjectURL: () => 'blob:mock' } };
@@ -989,6 +990,7 @@ testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RL
 
   // Bulk Upload Chapters checks
   assert.ok(adminHtml.includes('id="chapter-bulk-modal"') && adminHtml.includes('id="open-bulk-chapter-btn"'), 'Admin must include Bulk Upload Chapters modal and button');
+  assert.ok(adminHtml.includes('id="prep-gen-audio-btn"') && adminHtml.includes('id="prep-audio-file-input"'), 'Admin Studio must include AI Voiceover & audio mixing controls');
   const bulkChapters = await DbService.bulkInsertChapters([
     { subject_id: 'a3333333-3333-3333-3333-333333333333', chapter_number: 11, title: 'Bulk Optics Chapter', description: 'Microscope & lens formulas' },
     { subject_id: 'a3333333-3333-3333-3333-333333333333', chapter_number: 12, title: 'Bulk Waves Chapter' }
@@ -996,6 +998,10 @@ testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RL
   assert.strictEqual(bulkChapters.length, 2, 'DbService.bulkInsertChapters must insert multiple validated chapters');
 
   const prepHandler = require('./api/ai-video-prep');
+  const wavB64 = prepHandler._internals.pcmToWavBase64(Buffer.from([0, 0, 1, 0]).toString('base64'));
+  const wavBuf = Buffer.from(wavB64, 'base64');
+  assert.strictEqual(wavBuf.subarray(0, 4).toString('ascii'), 'RIFF', 'pcmToWavBase64 must produce valid RIFF/WAVE audio');
+  assert.strictEqual(wavBuf.subarray(8, 12).toString('ascii'), 'WAVE', 'pcmToWavBase64 must declare WAVE format');
   let prepStatus = 0;
   let prepBody = '';
   const prepRes = { setHeader: () => {}, end: c => { prepBody = String(c || ''); } };
