@@ -1001,6 +1001,8 @@ testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RL
 
   // Bulk Upload Chapters checks
   assert.ok(adminHtml.includes('id="chapter-bulk-modal"') && adminHtml.includes('id="open-bulk-chapter-btn"'), 'Admin must include Bulk Upload Chapters modal and button');
+  const adminJsSrc = fs.readFileSync(path.join(__dirname, 'js/pages/admin.js'), 'utf8');
+  assert.ok(!adminJsSrc.includes('allChaptersCache'), 'admin.js must use cachedChapters, not undefined allChaptersCache');
   assert.ok(adminHtml.includes('id="prep-gen-audio-btn"') && adminHtml.includes('id="prep-audio-file-input"'), 'Admin Studio must include AI Voiceover & audio mixing controls');
   const bulkChapters = await DbService.bulkInsertChapters([
     { subject_id: 'a3333333-3333-3333-3333-333333333333', chapter_number: 11, title: 'Bulk Optics Chapter', description: 'Microscope & lens formulas' },

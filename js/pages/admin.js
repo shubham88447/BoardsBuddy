@@ -1698,6 +1698,7 @@ const Admin = (function () {
 
     // Bulk Upload Chapters Controller
     let bulkChapterValidRows = [];
+    let lastBulkChapterRawRows = [];
 
     function parsePastedChapterLines(rawText, existingMaxNum = 0) {
       const lines = String(rawText || '')
@@ -1733,7 +1734,24 @@ const Admin = (function () {
       });
     }
 
+    function parseChapterCsvSmart(text, subjectId) {
+      const cleanText = String(text || '').replace(/^\uFEFF/, '');
+      const firstLine = cleanText.split(/\r?\n/).find(l => l.trim()) || '';
+      const normalized = (!firstLine.includes(',') && firstLine.includes(';'))
+        ? cleanText.replace(/;/g, ',')
+        : cleanText;
+      let rows = parseCsvText(normalized);
+      if (rows.length > 0) return rows;
+
+      // Fallback: treat plain line/single-column files without header via line parser
+      const maxExisting = (cachedChapters || [])
+        .filter(c => c.subject_id === subjectId)
+        .reduce((mx, c) => Math.max(mx, Number(c.chapter_number) || 0), 0);
+      return parsePastedChapterLines(cleanText, maxExisting);
+    }
+
     function previewBulkChapterRows(rawRows) {
+      lastBulkChapterRawRows = Array.isArray(rawRows) ? rawRows : [];
       const subjectId = document.getElementById('bulk-chap-subject-select')?.value || '';
       const skipExisting = Boolean(document.getElementById('bulk-chap-skip-existing')?.checked);
       const summaryEl = document.getElementById('bulk-chap-summary');
@@ -1757,7 +1775,7 @@ const Admin = (function () {
       }
 
       const existingNums = new Set(
-        (allChaptersCache || [])
+        (cachedChapters || [])
           .filter(c => c.subject_id === subjectId)
           .map(c => Number(c.chapter_number))
       );
@@ -1766,10 +1784,11 @@ const Admin = (function () {
       let skippedCount = 0;
       let errorCount = 0;
 
-      const htmlRows = (rawRows || []).map(row => {
-        const chNum = parseInt(row.chapter_number ?? row.number ?? row.ch ?? row.chapter_no, 10);
-        const title = String(row.title ?? row.chapter_title ?? row.name ?? '').trim();
-        const desc = String(row.description ?? row.desc ?? '').trim();
+      const htmlRows = (lastBulkChapterRawRows || []).map((row, idx) => {
+        const rawNum = row.chapter_number ?? row.number ?? row.ch ?? row.chapter_no ?? row.chap_no ?? row.ch_no ?? row.sr_no ?? row.sno ?? row.chapter;
+        const chNum = parseInt(rawNum !== undefined && rawNum !== '' ? rawNum : (idx + 1), 10);
+        const title = String(row.title ?? row.chapter_title ?? row.chapter_name ?? row.name ?? row.topic ?? '').trim();
+        const desc = String(row.description ?? row.desc ?? row.summary ?? row.details ?? '').trim();
         let statusHtml = '<span class="badge badge-success">Ready</span>';
         let valid = true;
 
@@ -1815,7 +1834,11 @@ const Admin = (function () {
 
       if (tbody) tbody.innerHTML = htmlRows.join('');
       if (summaryEl) {
-        summaryEl.innerHTML = `<strong>Preview:</strong> <span style="color:var(--success-600,#10b981);">${readyCount} ready</span> • <span style="color:var(--warning-500,#f59e0b);">${skippedCount} skipped</span> • <span style="color:var(--danger-500,#ef4444);">${errorCount} invalid</span>`;
+        if (!htmlRows.length) {
+          summaryEl.innerHTML = '<div class="form-error">No chapter rows found. Use columns <code>chapter_number, title, description</code> or one chapter per line.</div>';
+        } else {
+          summaryEl.innerHTML = `<strong>Preview:</strong> <span style="color:var(--success-600,#10b981);">${readyCount} ready</span> • <span style="color:var(--warning-500,#f59e0b);">${skippedCount} skipped</span> • <span style="color:var(--danger-500,#ef4444);">${errorCount} invalid</span>`;
+        }
         summaryEl.classList.remove('hidden');
       }
       wrapEl?.classList.toggle('hidden', htmlRows.length === 0);
@@ -1827,6 +1850,7 @@ const Admin = (function () {
 
     document.getElementById('open-bulk-chapter-btn')?.addEventListener('click', () => {
       bulkChapterValidRows = [];
+      lastBulkChapterRawRows = [];
       const bSel = document.getElementById('bulk-chap-board-select');
       const cSel = document.getElementById('bulk-chap-class-select');
       const sSel = document.getElementById('bulk-chap-subject-select');
@@ -1861,12 +1885,19 @@ const Admin = (function () {
           subjectSel: document.getElementById('bulk-chap-subject-select'),
           isFilter: false
         });
+        if (lastBulkChapterRawRows.length) previewBulkChapterRows(lastBulkChapterRawRows);
+      });
+    });
+
+    ['bulk-chap-subject-select', 'bulk-chap-skip-existing'].forEach(id => {
+      document.getElementById(id)?.addEventListener('change', () => {
+        if (lastBulkChapterRawRows.length) previewBulkChapterRows(lastBulkChapterRawRows);
       });
     });
 
     document.getElementById('bulk-chap-parse-paste-btn')?.addEventListener('click', () => {
       const subId = document.getElementById('bulk-chap-subject-select')?.value || '';
-      const maxExisting = (allChaptersCache || [])
+      const maxExisting = (cachedChapters || [])
         .filter(c => c.subject_id === subId)
         .reduce((mx, c) => Math.max(mx, Number(c.chapter_number) || 0), 0);
       const parsed = parsePastedChapterLines(document.getElementById('bulk-chap-paste-input')?.value, maxExisting);
@@ -1876,17 +1907,23 @@ const Admin = (function () {
     document.getElementById('bulk-chap-file-input')?.addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      const summaryEl = document.getElementById('bulk-chap-summary');
       try {
+        const subId = document.getElementById('bulk-chap-subject-select')?.value || '';
         const text = await file.text();
         let rows = [];
         if (file.name.toLowerCase().endsWith('.json') || file.type.includes('json')) {
           const parsed = JSON.parse(text);
           rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.chapters) ? parsed.chapters : []);
         } else {
-          rows = parseCsvText(text);
+          rows = parseChapterCsvSmart(text, subId);
         }
         previewBulkChapterRows(rows);
       } catch (err) {
+        if (summaryEl) {
+          summaryEl.innerHTML = `<div class="form-error">Could not parse file: ${UI.escapeHtml(err.message)}</div>`;
+          summaryEl.classList.remove('hidden');
+        }
         UI.showToast('Could not parse file: ' + err.message, 'error');
       }
     });
