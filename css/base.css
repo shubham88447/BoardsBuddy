@@ -154,10 +154,10 @@ a:hover {
   color: var(--primary-700);
 }
 
-[data-theme="dark"] a {
+[data-theme="dark"] a:not(.btn) {
   color: var(--primary-400);
 }
-[data-theme="dark"] a:hover {
+[data-theme="dark"] a:not(.btn):hover {
   color: var(--primary-300);
 }
 
@@ -190,13 +190,15 @@ a:hover {
   pointer-events: none;
 }
 
-.btn-primary {
+.btn-primary,
+[data-theme="dark"] .btn-primary {
   background: linear-gradient(135deg, var(--primary-600), var(--primary-700));
   color: #ffffff;
   box-shadow: 0 2px 4px rgba(79, 70, 229, 0.25);
 }
 
-.btn-primary:hover {
+.btn-primary:hover,
+[data-theme="dark"] .btn-primary:hover {
   background: linear-gradient(135deg, var(--primary-500), var(--primary-600));
   box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);
   transform: translateY(-1px);
