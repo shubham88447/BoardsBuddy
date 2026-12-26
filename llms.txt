@@ -1,0 +1,39 @@
+# BoardsBuddy
+
+> BoardsBuddy is a 100% free multi-board exam preparation web platform and Android app for Indian school students, featuring official textbooks, chapter-wise notes, short notes, previous year question papers (PYQs), model solutions, animated concept video lessons, chapter-wise MCQ quizzes, and a built-in Hinglish/English AI Study Assistant.
+
+## Key Features
+- **Official Textbooks:** Read multi-board school textbooks directly in an interactive browser PDF viewer without forced paywalls.
+- **Notes & Short Notes:** Chapter-by-chapter study notes, key definitions, and quick revision sheets with mathematical equation rendering (MathJax).
+- **PYQs & Model Solutions:** Year-wise and chapter-wise Previous Year Question Papers with step-by-step board marking schemes.
+- **Animated Concepts:** Visual concept video lessons with interactive transcripts, WebVTT captions, linked formulas, related PYQs, and watch-progress tracking.
+- **Chapter-Wise MCQ Quizzes:** Customizable 5, 10, 20, or Solve-All-Questions practice quizzes with instant grading, answer review, and retry-incorrect mode.
+- **BoardsBuddy AI Study Assistant:** Textbook-grounded step-by-step explanations in English or Hinglish with question scanning support inside the PDF viewer.
+
+## Supported Curriculum
+- Supports multiple Indian education boards (including Maharashtra State Board SSC/HSC, CBSE, ICSE, and dynamically managed boards/classes).
+- Free access across desktop web, mobile web, PWA, and Android.
+
+## Primary Public Pages
+- [Home](https://boardsbuddy.vercel.app/): Landing page, platform overview, and quick study launch.
+- [Select Board & Class](https://boardsbuddy.vercel.app/select): Choose your education board and class.
+- [TextBooks](https://boardsbuddy.vercel.app/textbooks): Publicly accessible official textbook PDFs.
+- [Notes](https://boardsbuddy.vercel.app/notes): Chapter-wise detailed notes for board preparation.
+- [Short Notes](https://boardsbuddy.vercel.app/short-notes): Concise revision summaries and formulas.
+- [PYQs](https://boardsbuddy.vercel.app/pyqs): Year-wise previous board examination question papers.
+- [Chapterwise PYQs](https://boardsbuddy.vercel.app/chapterwise-pyqs): Topic and chapter-grouped past exam questions.
+- [PYQ Solutions](https://boardsbuddy.vercel.app/pyq-solutions): Solved board questions with step-by-step marking schemes.
+- [Animated Concepts](https://boardsbuddy.vercel.app/animated-concepts): Visual animated video explanations with captions and transcripts.
+- [Chapter-Wise Quiz](https://boardsbuddy.vercel.app/quiz): Interactive chapter-wise MCQ practice and review.
+
+## Information & Legal
+- [About Us](https://boardsbuddy.vercel.app/about-us): Platform mission and learning architecture.
+- [Contact Us](https://boardsbuddy.vercel.app/contact-us): Support, feedback, and board/subject requests (`boardsbuddylive@gmail.com`).
+- [Privacy Policy](https://boardsbuddy.vercel.app/privacy-policy): Data practices and student privacy protections.
+- [Terms and Conditions](https://boardsbuddy.vercel.app/terms-and-conditions): Platform terms of use.
+- [DMCA & Copyright](https://boardsbuddy.vercel.app/dmca-copyright): Copyright takedown and attribution policy.
+- [Returns & Refunds](https://boardsbuddy.vercel.app/returns-refunds): Billing and free-access policy.
+
+## Machine-Readable Discovery
+- [XML Sitemap](https://boardsbuddy.vercel.app/sitemap.xml)
+- [Robots Policy](https://boardsbuddy.vercel.app/robots.txt)

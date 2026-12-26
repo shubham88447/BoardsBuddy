@@ -72,7 +72,11 @@ const endpoints = [
   '/js/pages/quiz.js',
   '/js/pages/bookmarks.js',
   '/js/pages/viewer.js',
-  '/js/pages/admin.js'
+  '/js/pages/admin.js',
+  '/llms.txt',
+  '/robots.txt',
+  '/sitemap.xml',
+  '/icons/og-banner.png'
 ];
 
 const PORT = process.env.PORT || 3000;

@@ -877,6 +877,25 @@ testAsync('Infrastructure, Auth & Allowlist Hardening (Phase 4): serve.js XSS/CO
   assert.ok(quizHtmlSrc.includes('data-count="all"') && quizJsSrc.includes('resolveEffectiveCount'), 'Quiz tab must support Solve All Questions option');
   const allowAllSql = fs.readFileSync(path.join(__dirname, 'supabase/migrations/20261224010000_allow_all_quiz_questions.sql'), 'utf8');
   assert.ok(allowAllSql.includes('v_requested > 1000') && schemaSql.includes('v_requested > 1000'), 'start_quiz_attempt must allow Solve All Questions up to 1000');
+
+  // SEO Growth: llms.txt, sitemap, 1200x630 OG banner & Open Graph tags across public/study pages
+  const llmsTxt = fs.readFileSync(path.join(__dirname, 'llms.txt'), 'utf8');
+  assert.ok(llmsTxt.includes('# BoardsBuddy') && llmsTxt.includes('https://boardsbuddy.vercel.app/animated-concepts'), 'llms.txt must document BoardsBuddy and primary URLs');
+  const ogPng = fs.readFileSync(path.join(__dirname, 'icons/og-banner.png'));
+  assert.strictEqual(ogPng.subarray(0, 4).toString('hex'), '89504e47', 'icons/og-banner.png must be a valid PNG');
+  const ogPages = [
+    'index.html', 'pages/textbooks.html', 'pages/notes.html', 'pages/short-notes.html',
+    'pages/pyqs.html', 'pages/chapterwise-pyqs.html', 'pages/pyq-solutions.html',
+    'pages/animated-concepts.html', 'pages/quiz.html', 'pages/select.html',
+    'pages/about-us.html', 'pages/contact-us.html', 'pages/privacy-policy.html',
+    'pages/terms-and-conditions.html', 'pages/dmca-copyright.html', 'pages/returns-refunds.html'
+  ];
+  ogPages.forEach(relPath => {
+    const html = fs.readFileSync(path.join(__dirname, relPath), 'utf8');
+    ['og:title', 'og:description', 'og:url', 'og:image', 'og-banner.png', 'twitter:card', 'rel="canonical"'].forEach(tag => {
+      assert.ok(html.includes(tag), `Missing ${tag} in ${relPath}`);
+    });
+  });
 });
 
 testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RLS, premium gate, upload magic-bytes & admin AI prep', async () => {
