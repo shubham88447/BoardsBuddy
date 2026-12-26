@@ -1053,6 +1053,46 @@ testAsync('Animated Concepts (Phase 1-4): Student access, player controls, DB RL
   assert.ok(cspHeader.includes("media-src 'self' https: blob:"), 'CSP must allow secure HTTPS/blob media-src');
 });
 
+testAsync('Admin Content Checklist: Dynamic study-tab tracking, board/class separation, quick upload & CSV safety', async () => {
+  const adminHtmlSrc = fs.readFileSync(path.join(__dirname, 'admin/index.html'), 'utf8');
+  const adminJsSrc = fs.readFileSync(path.join(__dirname, 'js/pages/admin.js'), 'utf8');
+  const adminCssSrc = fs.readFileSync(path.join(__dirname, 'css/admin.css'), 'utf8');
+
+  [
+    'data-tab="checklist"',
+    'id="tab-checklist"',
+    'id="admin-checklist-board-filter"',
+    'id="admin-checklist-class-filter"',
+    'id="admin-checklist-subject-filter"',
+    'id="admin-checklist-tab-filter"',
+    'id="admin-checklist-status-filter"',
+    'id="admin-checklist-include-hidden"',
+    'id="checklist-view-matrix-btn"',
+    'id="checklist-view-summary-btn"',
+    'id="checklist-export-csv-btn"'
+  ].forEach(token => {
+    assert.ok(adminHtmlSrc.includes(token), `Admin HTML checklist missing ${token}`);
+  });
+
+  [
+    'buildChecklistColumns',
+    'loadContentChecklist',
+    'renderContentChecklist',
+    'evaluateChecklistCell',
+    'renderChecklistSummaryCards',
+    'renderChecklistMatrixGroups',
+    'checklistQuickUpload',
+    'checklistInspectCell',
+    'checklistDrillDown',
+    'escapeChecklistCsvCell',
+    'exportChecklistCsv'
+  ].forEach(fn => {
+    assert.ok(adminJsSrc.includes(fn), `Admin JS missing checklist helper ${fn}`);
+  });
+
+  assert.ok(adminCssSrc.includes('.checklist-board-header') && adminCssSrc.includes('.checklist-pill.is-missing'), 'Admin CSS must style checklist board groups and pills');
+});
+
 (async () => {
   for (const t of asyncTests) {
     totalTests++;

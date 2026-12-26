@@ -18,6 +18,10 @@ const Admin = (function () {
   let bulkResourceQueue = [];
   let contentBulkSelector = null;
   let quizBulkSelector = null;
+  let checklistViewMode = 'matrix';
+  let checklistDataset = { resources: [], quizQuestions: [], videoLessons: [] };
+  let checklistLastExportRows = [];
+  let checklistLastExportCols = [];
 
   const ADMIN_RES_CTX_KEY = 'boardsbuddy_admin_last_res_ctx';
 
@@ -219,6 +223,19 @@ const Admin = (function () {
         case 'editStudyTab': return editStudyTab(id);
         case 'toggleStudyTabVisibility': return toggleStudyTabVisibility(id, boolArg);
         case 'deleteStudyTab': return deleteStudyTab(id);
+        case 'checklistDrillDown': return checklistDrillDown(id, arg);
+        case 'checklistQuickUpload': {
+          const [bId, cId, sId, chId, colKey] = String(id || '').split('|');
+          return checklistQuickUpload(bId, cId, sId, chId, colKey);
+        }
+        case 'checklistInspectCell': {
+          const [bId, cId, sId, chId, colKey] = String(id || '').split('|');
+          return checklistInspectCell(bId, cId, sId, chId, colKey);
+        }
+        case 'checklistGoToChapters': {
+          const [bId, cId, sId] = String(id || '').split('|');
+          return checklistGoToChapters(bId, cId, sId);
+        }
       }
     });
 
@@ -371,6 +388,7 @@ const Admin = (function () {
       subjects: 'Manage Subjects',
       chapters: 'Manage Chapters',
       content: 'Content Manager',
+      checklist: 'Content Upload Checklist',
       videos: 'Animated Video Lessons Manager',
       quiz: 'Quiz Question Bank Management',
       messages: 'Student Messages & Support Inbox',
@@ -386,6 +404,7 @@ const Admin = (function () {
     if (tabKey === 'subjects') loadSubjects();
     if (tabKey === 'chapters') loadChapters();
     if (tabKey === 'content') loadContent();
+    if (tabKey === 'checklist') loadContentChecklist({ forceRefresh: true });
     if (tabKey === 'videos') window.AdminVideos?.load();
     if (tabKey === 'quiz') loadQuizQuestions();
     if (tabKey === 'messages') loadContactMessages();
@@ -531,6 +550,14 @@ const Admin = (function () {
       boardSel: document.getElementById('admin-content-board-filter'),
       classSel: document.getElementById('admin-content-class-filter'),
       subjectSel: document.getElementById('admin-content-subject-filter'),
+      isFilter: true
+    });
+
+    // Checklist tab filters
+    syncCascadeSelects({
+      boardSel: document.getElementById('admin-checklist-board-filter'),
+      classSel: document.getElementById('admin-checklist-class-filter'),
+      subjectSel: document.getElementById('admin-checklist-subject-filter'),
       isFilter: true
     });
     syncCascadeSelects({
@@ -900,6 +927,842 @@ const Admin = (function () {
       `;
     }).join('');
     contentBulkSelector?.sync();
+  }
+
+  /* ==========================================================================
+     Tab 5B: Dynamic Content Upload Checklist (Per Board, Class & Tab)
+     ========================================================================== */
+  const SUBJECT_WIDE_RESOURCE_TYPES = new Set(['textbook', 'pyq', 'pyq_solution']);
+
+  function buildChecklistColumns(includeHidden) {
+    const cols = [];
+    const seenKeys = new Set();
+
+    const sortedTabs = [...(cachedStudyTabs || [])]
+      .sort((a, b) => (Number(a.display_order) || 0) - (Number(b.display_order) || 0));
+
+    sortedTabs.forEach(tab => {
+      const key = String(tab.tab_key || '').toLowerCase();
+      if (key === 'bookmarks') return; // Personal student bookmarks are not uploaded curriculum content
+      const isVisible = tab.is_visible !== false;
+      const url = String(tab.target_url || '').toLowerCase();
+
+      if (tab.resource_type) {
+        const colKey = `res:${tab.resource_type}`;
+        if (seenKeys.has(colKey)) return;
+        seenKeys.add(colKey);
+        cols.push({
+          colKey,
+          kind: 'resource',
+          resourceType: tab.resource_type,
+          tabKey: key,
+          label: tab.label || tab.resource_type,
+          isVisible,
+          isBuiltIn: Boolean(tab.is_built_in),
+          isExtra: false
+        });
+        return;
+      }
+
+      if (key === 'quiz') {
+        if (!seenKeys.has('quiz')) {
+          seenKeys.add('quiz');
+          cols.push({
+            colKey: 'quiz',
+            kind: 'quiz',
+            resourceType: null,
+            tabKey: 'quiz',
+            label: tab.label || 'Quiz',
+            isVisible,
+            isBuiltIn: Boolean(tab.is_built_in),
+            isExtra: false
+          });
+        }
+        return;
+      }
+
+      if (key === 'animated-concepts' || url.includes('animated-concepts')) {
+        if (!seenKeys.has('video')) {
+          seenKeys.add('video');
+          cols.push({
+            colKey: 'video',
+            kind: 'video',
+            resourceType: null,
+            tabKey: key || 'animated-concepts',
+            label: tab.label || 'Animated Videos',
+            isVisible,
+            isBuiltIn: Boolean(tab.is_built_in),
+            isExtra: false
+          });
+        }
+      }
+    });
+
+    // Include any resource types already present in DB even if their tab was deleted or unconfigured
+    (checklistDataset.resources || []).forEach(r => {
+      if (!r?.type) return;
+      const colKey = `res:${r.type}`;
+      if (seenKeys.has(colKey)) return;
+      seenKeys.add(colKey);
+      cols.push({
+        colKey,
+        kind: 'resource',
+        resourceType: r.type,
+        tabKey: r.type.replace(/_/g, '-'),
+        label: r.type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+        isVisible: true,
+        isBuiltIn: false,
+        isExtra: true
+      });
+    });
+
+    if ((checklistDataset.videoLessons || []).length > 0 && !seenKeys.has('video')) {
+      seenKeys.add('video');
+      cols.push({
+        colKey: 'video',
+        kind: 'video',
+        resourceType: null,
+        tabKey: 'animated-concepts',
+        label: 'Animated Videos',
+        isVisible: true,
+        isBuiltIn: false,
+        isExtra: true
+      });
+    }
+
+    return cols.filter(c => includeHidden || c.isVisible || c.isExtra);
+  }
+
+  function syncChecklistTabFilterSelect(columns) {
+    const sel = document.getElementById('admin-checklist-tab-filter');
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">All Study Tabs</option>';
+    columns.forEach(col => {
+      const opt = document.createElement('option');
+      opt.value = col.colKey;
+      opt.textContent = col.isVisible === false ? `${col.label} (Hidden)` : col.label;
+      sel.appendChild(opt);
+    });
+    if (prev && columns.some(c => c.colKey === prev)) {
+      sel.value = prev;
+    } else {
+      sel.value = '';
+    }
+  }
+
+  function indexChecklistItems() {
+    const chapterMap = new Map();
+    const subjectMap = new Map();
+
+    const bump = (map, key, isPublished) => {
+      if (!key) return;
+      const curr = map.get(key) || { pub: 0, draft: 0 };
+      if (isPublished) curr.pub += 1;
+      else curr.draft += 1;
+      map.set(key, curr);
+    };
+
+    (checklistDataset.resources || []).forEach(r => {
+      if (!r?.subject_id || !r?.type) return;
+      const colKey = `res:${r.type}`;
+      const isPub = r.is_published !== false;
+      if (r.chapter_id) {
+        bump(chapterMap, `${r.chapter_id}::${colKey}`, isPub);
+      } else {
+        bump(subjectMap, `${r.subject_id}::${colKey}`, isPub);
+      }
+    });
+
+    (checklistDataset.quizQuestions || []).forEach(q => {
+      if (!q?.subject_id) return;
+      const isPub = q.status === 'published';
+      if (q.chapter_id) {
+        bump(chapterMap, `${q.chapter_id}::quiz`, isPub);
+      } else {
+        bump(subjectMap, `${q.subject_id}::quiz`, isPub);
+      }
+    });
+
+    (checklistDataset.videoLessons || []).forEach(v => {
+      if (!v?.subject_id) return;
+      const isPub = v.status === 'published';
+      if (v.chapter_id) {
+        bump(chapterMap, `${v.chapter_id}::video`, isPub);
+      } else {
+        bump(subjectMap, `${v.subject_id}::video`, isPub);
+      }
+    });
+
+    return { chapterMap, subjectMap };
+  }
+
+  function evaluateChecklistCell(col, subjectId, chapterId, counts) {
+    const chStat = counts.chapterMap.get(`${chapterId}::${col.colKey}`) || { pub: 0, draft: 0 };
+    const subStat = counts.subjectMap.get(`${subjectId}::${col.colKey}`) || { pub: 0, draft: 0 };
+
+    if (chStat.pub > 0) {
+      return {
+        status: 'done',
+        isCovered: true,
+        pub: chStat.pub,
+        draft: chStat.draft,
+        text: `&#10003; ${chStat.pub} Pub${chStat.draft > 0 ? ` (+${chStat.draft}D)` : ''}`,
+        title: `${chStat.pub} published in this chapter — click to view`
+      };
+    }
+    if (chStat.draft > 0) {
+      return {
+        status: 'draft',
+        isCovered: false,
+        pub: 0,
+        draft: chStat.draft,
+        text: `Draft (${chStat.draft})`,
+        title: `${chStat.draft} draft saved in this chapter — click to publish`
+      };
+    }
+    if (SUBJECT_WIDE_RESOURCE_TYPES.has(col.resourceType) && subStat.pub > 0) {
+      return {
+        status: 'subject',
+        isCovered: true,
+        pub: subStat.pub,
+        draft: subStat.draft,
+        text: `&#10003; Subject (${subStat.pub})`,
+        title: `${subStat.pub} subject-level ${col.label} uploaded — click to view`
+      };
+    }
+    return {
+      status: 'missing',
+      isCovered: false,
+      pub: 0,
+      draft: 0,
+      text: '+ Missing',
+      title: `No ${col.label} uploaded — click to upload now`
+    };
+  }
+
+  async function loadContentChecklist({ forceRefresh = false } = {}) {
+    const container = document.getElementById('checklist-content-container');
+    if (container && forceRefresh) {
+      container.innerHTML = `<div class="table-container" style="padding: 2.5rem; text-align: center; color: var(--text-muted);">Loading content inventory across all boards, classes &amp; tabs...</div>`;
+    }
+
+    try {
+      await refreshHierarchyCaches();
+      const [resources, quizQuestions, videoLessons] = await Promise.all([
+        DbService.getResources({ onlyPublished: false }),
+        DbService.getQuizQuestions ? DbService.getQuizQuestions({}) : Promise.resolve([]),
+        DbService.getVideoLessons
+          ? DbService.getVideoLessons({ publishedOnly: false }).catch(() => [])
+          : Promise.resolve([])
+      ]);
+
+      checklistDataset = {
+        resources: Array.isArray(resources) ? resources : [],
+        quizQuestions: Array.isArray(quizQuestions) ? quizQuestions : [],
+        videoLessons: Array.isArray(videoLessons) ? videoLessons : []
+      };
+
+      renderContentChecklist();
+    } catch (err) {
+      if (container) {
+        container.innerHTML = `<div class="table-container" style="padding: 2rem; text-align: center; color: var(--danger-500);">Failed to load checklist: ${UI.escapeHtml(err.message)}</div>`;
+      }
+    }
+  }
+
+  function renderChecklistCellButton({ boardId, classId, subjectId, chapterId, col, cell }) {
+    const payload = `${boardId}|${classId}|${subjectId}|${chapterId}|${col.colKey}`;
+    const action = cell.status === 'missing' ? 'checklistQuickUpload' : 'checklistInspectCell';
+    const clsMap = {
+      done: 'is-done',
+      draft: 'is-draft',
+      subject: 'is-subject',
+      missing: 'is-missing'
+    };
+    return `<button type="button" class="checklist-pill ${clsMap[cell.status] || 'is-missing'}" data-admin-action="${action}" data-id="${UI.escapeHtml(payload)}" title="${UI.escapeHtml(cell.title)}">${cell.text}</button>`;
+  }
+
+  function renderContentChecklist() {
+    const container = document.getElementById('checklist-content-container');
+    if (!container) return;
+
+    const boardFilter = document.getElementById('admin-checklist-board-filter')?.value || '';
+    const classFilter = document.getElementById('admin-checklist-class-filter')?.value || '';
+    const subjectFilter = document.getElementById('admin-checklist-subject-filter')?.value || '';
+    const includeHidden = Boolean(document.getElementById('admin-checklist-include-hidden')?.checked);
+    const statusFilter = document.getElementById('admin-checklist-status-filter')?.value || 'all';
+
+    const allColumns = buildChecklistColumns(includeHidden);
+    syncChecklistTabFilterSelect(allColumns);
+    const tabFilter = document.getElementById('admin-checklist-tab-filter')?.value || '';
+    const activeColumns = tabFilter ? allColumns.filter(c => c.colKey === tabFilter) : allColumns;
+
+    const hintEl = document.getElementById('checklist-active-tabs-hint');
+    if (hintEl) {
+      hintEl.textContent = `Tracking ${activeColumns.length} dynamic content tab${activeColumns.length === 1 ? '' : 's'}: ${activeColumns.map(c => c.label).join(', ')}`;
+    }
+
+    const counts = indexChecklistItems();
+
+    // Filter boards & classes cleanly so each Board + Class stays separate
+    const filteredClasses = (cachedClasses || []).filter(cls => {
+      if (boardFilter && cls.board_id !== boardFilter) return false;
+      if (classFilter && cls.id !== classFilter) return false;
+      return true;
+    });
+
+    const boardMap = new Map((cachedBoards || []).map(b => [b.id, b]));
+    let totalSlots = 0;
+    let coveredSlots = 0;
+    let totalMissingSlots = 0;
+    let totalDraftSlots = 0;
+    let totalPublishedItems = 0;
+    let totalDraftItems = 0;
+
+    // Count raw uploaded items matching board/class/subject/tab filter
+    const allowedColKeys = new Set(activeColumns.map(c => c.colKey));
+    const matchesScope = (item) => {
+      if (boardFilter && item.board_id !== boardFilter) return false;
+      if (classFilter && item.class_id !== classFilter) return false;
+      if (subjectFilter && item.subject_id !== subjectFilter) return false;
+      return true;
+    };
+
+    (checklistDataset.resources || []).forEach(r => {
+      if (!matchesScope(r) || !allowedColKeys.has(`res:${r.type}`)) return;
+      if (r.is_published !== false) totalPublishedItems += 1;
+      else totalDraftItems += 1;
+    });
+    if (allowedColKeys.has('quiz')) {
+      (checklistDataset.quizQuestions || []).forEach(q => {
+        if (!matchesScope(q)) return;
+        if (q.status === 'published') totalPublishedItems += 1;
+        else totalDraftItems += 1;
+      });
+    }
+    if (allowedColKeys.has('video')) {
+      (checklistDataset.videoLessons || []).forEach(v => {
+        if (!matchesScope(v)) return;
+        if (v.status === 'published') totalPublishedItems += 1;
+        else totalDraftItems += 1;
+      });
+    }
+
+    // Build structured tree grouped by (Board -> Class -> Subjects -> Chapters)
+    const exportRows = [];
+    const boardClassGroups = filteredClasses.map(cls => {
+      const board = boardMap.get(cls.board_id) || { id: cls.board_id, name: 'Board', code: '' };
+      const classSubjects = (cachedSubjects || [])
+        .filter(s => s.board_id === cls.board_id && s.class_id === cls.id && (!subjectFilter || s.id === subjectFilter))
+        .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+      let bcTotalSlots = 0;
+      let bcCoveredSlots = 0;
+      let bcMissingSlots = 0;
+      let bcDraftSlots = 0;
+      let bcChapterCount = 0;
+
+      const tabBreakdown = new Map();
+      activeColumns.forEach(col => {
+        tabBreakdown.set(col.colKey, { col, covered: 0, missing: 0, draft: 0, total: 0 });
+      });
+
+      const subjectBlocks = classSubjects.map(sub => {
+        const subChapters = (cachedChapters || [])
+          .filter(ch => ch.subject_id === sub.id)
+          .sort((a, b) => (Number(a.chapter_number) || 0) - (Number(b.chapter_number) || 0));
+
+        bcChapterCount += subChapters.length;
+
+        let subTotalSlots = subChapters.length * activeColumns.length;
+        let subCoveredSlots = 0;
+        let subMissingSlots = 0;
+        let subDraftSlots = 0;
+
+        const chapterRows = [];
+        subChapters.forEach(ch => {
+          const cells = activeColumns.map(col => {
+            const evalCell = evaluateChecklistCell(col, sub.id, ch.id, counts);
+            totalSlots += 1;
+            bcTotalSlots += 1;
+            const tb = tabBreakdown.get(col.colKey);
+            if (tb) tb.total += 1;
+
+            if (evalCell.isCovered) {
+              coveredSlots += 1;
+              bcCoveredSlots += 1;
+              subCoveredSlots += 1;
+              if (tb) tb.covered += 1;
+            } else {
+              totalMissingSlots += 1;
+              bcMissingSlots += 1;
+              subMissingSlots += 1;
+              if (tb) tb.missing += 1;
+              if (evalCell.status === 'draft') {
+                totalDraftSlots += 1;
+                bcDraftSlots += 1;
+                subDraftSlots += 1;
+                if (tb) tb.draft += 1;
+              }
+            }
+            return { col, cell: evalCell };
+          });
+
+          const rowCovered = cells.filter(c => c.cell.isCovered).length;
+          const rowMissing = cells.filter(c => !c.cell.isCovered).length;
+          const rowHasDraft = cells.some(c => c.cell.status === 'draft');
+          const rowPct = cells.length ? Math.round((rowCovered / cells.length) * 100) : 0;
+
+          exportRows.push({
+            board: board.name || '',
+            className: cls.name || '',
+            subject: sub.name || '',
+            chapter: `Ch ${ch.chapter_number}: ${ch.title}`,
+            pct: `${rowPct}%`,
+            covered: rowCovered,
+            missing: rowMissing,
+            cells
+          });
+
+          const includeRow = (
+            statusFilter === 'all' ||
+            (statusFilter === 'pending' && rowMissing > 0) ||
+            (statusFilter === 'draft' && rowHasDraft) ||
+            (statusFilter === 'complete' && cells.length > 0 && rowMissing === 0)
+          );
+          if (includeRow) {
+            chapterRows.push({ ch, cells, rowCovered, rowMissing, rowPct });
+          }
+        });
+
+        // Subject-level general uploads (chapter_id === null)
+        const subjectGeneralSummary = activeColumns.map(col => {
+          const st = counts.subjectMap.get(`${sub.id}::${col.colKey}`) || { pub: 0, draft: 0 };
+          return { col, pub: st.pub, draft: st.draft };
+        }).filter(item => item.pub > 0 || item.draft > 0);
+
+        const subPct = subTotalSlots > 0 ? Math.round((subCoveredSlots / subTotalSlots) * 100) : 0;
+        return {
+          sub,
+          totalChapters: subChapters.length,
+          chapterRows,
+          subjectGeneralSummary,
+          subTotalSlots,
+          subCoveredSlots,
+          subMissingSlots,
+          subDraftSlots,
+          subPct
+        };
+      });
+
+      // Filter subjects in matrix view when statusFilter hides all chapters (except keep 0-chapter subjects visible under 'all' or 'pending')
+      const visibleSubjectBlocks = subjectBlocks.filter(sb => {
+        if (statusFilter === 'all') return true;
+        if (sb.totalChapters === 0) return statusFilter === 'pending';
+        return sb.chapterRows.length > 0;
+      });
+
+      const bcPct = bcTotalSlots > 0 ? Math.round((bcCoveredSlots / bcTotalSlots) * 100) : 0;
+      return {
+        board,
+        cls,
+        subjectBlocks: visibleSubjectBlocks,
+        allSubjectCount: classSubjects.length,
+        bcChapterCount,
+        bcTotalSlots,
+        bcCoveredSlots,
+        bcMissingSlots,
+        bcDraftSlots,
+        bcPct,
+        tabBreakdown: Array.from(tabBreakdown.values())
+      };
+    });
+
+    checklistLastExportRows = exportRows;
+    checklistLastExportCols = activeColumns;
+
+    // Update KPI Cards
+    const overallPct = totalSlots > 0 ? Math.round((coveredSlots / totalSlots) * 100) : 0;
+    const covEl = document.getElementById('checklist-kpi-coverage');
+    const covSubEl = document.getElementById('checklist-kpi-coverage-sub');
+    const pubEl = document.getElementById('checklist-kpi-published');
+    const pubSubEl = document.getElementById('checklist-kpi-published-sub');
+    const draftEl = document.getElementById('checklist-kpi-drafts');
+    const draftSubEl = document.getElementById('checklist-kpi-drafts-sub');
+    const missEl = document.getElementById('checklist-kpi-missing');
+    const missSubEl = document.getElementById('checklist-kpi-missing-sub');
+
+    if (covEl) covEl.textContent = `${overallPct}%`;
+    if (covSubEl) covSubEl.textContent = `${coveredSlots} / ${totalSlots} chapter slots covered`;
+    if (pubEl) pubEl.textContent = totalPublishedItems;
+    if (pubSubEl) pubSubEl.textContent = `Across ${filteredClasses.length} board-class section${filteredClasses.length === 1 ? '' : 's'}`;
+    if (draftEl) draftEl.textContent = totalDraftItems;
+    if (draftSubEl) draftSubEl.textContent = `${totalDraftSlots} chapter slot${totalDraftSlots === 1 ? '' : 's'} waiting publish`;
+    if (missEl) missEl.textContent = totalMissingSlots;
+    if (missSubEl) missSubEl.textContent = 'Click any Missing pill to upload directly';
+
+    if (filteredClasses.length === 0) {
+      container.innerHTML = `<div class="table-container" style="padding: 2.5rem; text-align: center; color: var(--text-muted);">No Boards or Classes match the current filter.</div>`;
+      return;
+    }
+
+    if (checklistViewMode === 'summary') {
+      container.innerHTML = renderChecklistSummaryCards(boardClassGroups);
+    } else {
+      container.innerHTML = renderChecklistMatrixGroups(boardClassGroups, activeColumns, statusFilter);
+    }
+  }
+
+  function renderChecklistSummaryCards(groups) {
+    return `
+      <div class="checklist-summary-grid">
+        ${groups.map(g => `
+          <div class="checklist-summary-card">
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem;">
+              <div>
+                <div style="font-size: 0.76rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--primary-600);">
+                  ${UI.escapeHtml(g.board.name)} ${g.board.code ? `(${UI.escapeHtml(g.board.code)})` : ''}
+                </div>
+                <h3 style="margin: 0.2rem 0 0; font-size: 1.08rem;">${UI.escapeHtml(g.cls.name)}</h3>
+                <div class="text-muted" style="font-size: 0.8rem; margin-top: 0.2rem;">
+                  ${g.allSubjectCount} Subject${g.allSubjectCount === 1 ? '' : 's'} &bull; ${g.bcChapterCount} Chapter${g.bcChapterCount === 1 ? '' : 's'}
+                </div>
+              </div>
+              <span class="badge ${g.bcPct >= 80 ? 'badge-success' : (g.bcPct >= 40 ? 'badge-warning' : 'badge-secondary')}" style="font-size: 0.82rem;">
+                ${g.bcPct}% Done
+              </span>
+            </div>
+
+            <div class="checklist-progress-wrap">
+              <div class="checklist-progress-track">
+                <div class="checklist-progress-fill" style="width: ${g.bcPct}%;"></div>
+              </div>
+              <span class="text-muted" style="font-size: 0.76rem; white-space: nowrap;">${g.bcCoveredSlots}/${g.bcTotalSlots} slots</span>
+            </div>
+
+            <div>
+              ${g.tabBreakdown.map(tb => {
+                const tabPct = tb.total > 0 ? Math.round((tb.covered / tb.total) * 100) : 0;
+                return `
+                  <div class="checklist-summary-tab-row">
+                    <span style="font-weight: 600;">
+                      ${UI.escapeHtml(tb.col.label)}
+                      ${tb.col.isVisible === false ? '<span class="text-muted" style="font-size: 0.72rem;">(Hidden)</span>' : ''}
+                    </span>
+                    <div style="display: flex; align-items: center; gap: 0.45rem;">
+                      <span class="badge badge-success" style="font-size: 0.7rem;">${tb.covered} Done</span>
+                      ${tb.draft > 0 ? `<span class="badge badge-warning" style="font-size: 0.7rem;">${tb.draft} Draft</span>` : ''}
+                      ${tb.missing > 0 ? `<span class="badge badge-danger" style="font-size: 0.7rem;">${tb.missing} Left</span>` : ''}
+                      <span class="text-muted" style="font-size: 0.74rem; min-width: 34px; text-align: right;">${tabPct}%</span>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; padding-top: 0.25rem;">
+              <button type="button" class="btn btn-sm btn-primary" data-admin-action="checklistDrillDown" data-id="${UI.escapeHtml(g.board.id)}" data-arg="${UI.escapeHtml(g.cls.id)}">
+                Inspect Chapters &rarr;
+              </button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function renderChecklistMatrixGroups(groups, columns, statusFilter) {
+    const htmlParts = groups.map(g => {
+      let bodyHtml = '';
+      if (g.allSubjectCount === 0) {
+        bodyHtml = `<div class="checklist-subject-card" style="padding: 1.4rem; text-align: center; color: var(--text-muted);">No subjects created for <strong>${UI.escapeHtml(g.board.name)} &rsaquo; ${UI.escapeHtml(g.cls.name)}</strong> yet.</div>`;
+      } else if (g.subjectBlocks.length === 0) {
+        bodyHtml = `<div class="checklist-subject-card" style="padding: 1.4rem; text-align: center; color: var(--text-muted);">No chapters match the selected status filter under <strong>${UI.escapeHtml(g.cls.name)}</strong>.</div>`;
+      } else {
+        bodyHtml = g.subjectBlocks.map(sb => {
+          const generalBar = sb.subjectGeneralSummary.length > 0
+            ? sb.subjectGeneralSummary.map(item => `
+                <button type="button" class="checklist-pill is-subject"
+                  data-admin-action="checklistInspectCell"
+                  data-id="${UI.escapeHtml(`${g.board.id}|${g.cls.id}|${sb.sub.id}||${item.col.colKey}`)}"
+                  title="Subject-wide uploads without chapter assignment">
+                  ${UI.escapeHtml(item.col.label)}: ${item.pub} Pub${item.draft > 0 ? ` / ${item.draft} Draft` : ''}
+                </button>
+              `).join('')
+            : '<span class="text-muted">None uploaded at whole-subject level</span>';
+
+          let tableHtml = '';
+          if (sb.totalChapters === 0) {
+            tableHtml = `
+              <div style="padding: 1.25rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
+                <span style="color: var(--warning-600); font-weight: 600; font-size: 0.88rem;">
+                  No chapters created yet for ${UI.escapeHtml(sb.sub.name)}. Add syllabus chapters to track per-chapter uploads.
+                </span>
+                <button type="button" class="btn btn-sm btn-outline" data-admin-action="checklistGoToChapters" data-id="${UI.escapeHtml(`${g.board.id}|${g.cls.id}|${sb.sub.id}`)}">
+                  + Add Chapters
+                </button>
+              </div>
+            `;
+          } else if (sb.chapterRows.length === 0) {
+            tableHtml = `<div style="padding: 1.1rem; color: var(--text-muted); font-size: 0.85rem;">No chapters match "${UI.escapeHtml(statusFilter)}".</div>`;
+          } else {
+            tableHtml = `
+              <div class="checklist-matrix-scroll">
+                <table class="admin-table checklist-matrix-table">
+                  <thead>
+                    <tr>
+                      <th>Chapter</th>
+                      ${columns.map(col => `
+                        <th>
+                          ${UI.escapeHtml(col.label)}
+                          ${col.isVisible === false ? '<div style="font-size:0.65rem;font-weight:500;opacity:0.75;">(Hidden)</div>' : ''}
+                        </th>
+                      `).join('')}
+                      <th style="width: 90px;">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${sb.chapterRows.map(row => `
+                      <tr>
+                        <td>
+                          <div style="font-weight: 600; color: var(--text-primary);">Ch ${row.ch.chapter_number}: ${UI.escapeHtml(row.ch.title)}</div>
+                        </td>
+                        ${row.cells.map(c => `
+                          <td>
+                            ${renderChecklistCellButton({
+                              boardId: g.board.id,
+                              classId: g.cls.id,
+                              subjectId: sb.sub.id,
+                              chapterId: row.ch.id,
+                              col: c.col,
+                              cell: c.cell
+                            })}
+                          </td>
+                        `).join('')}
+                        <td>
+                          <span class="badge ${row.rowMissing === 0 ? 'badge-success' : (row.rowCovered > 0 ? 'badge-warning' : 'badge-danger')}">
+                            ${row.rowCovered}/${row.cells.length}
+                          </span>
+                        </td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `;
+          }
+
+          return `
+            <div class="checklist-subject-card">
+              <div class="checklist-subject-header">
+                <div>
+                  <h3 style="margin: 0; font-size: 1rem;">${UI.escapeHtml(sb.sub.name)}</h3>
+                  <div class="text-muted" style="font-size: 0.79rem; margin-top: 0.15rem;">
+                    ${sb.totalChapters} chapter${sb.totalChapters === 1 ? '' : 's'} &bull; ${sb.subCoveredSlots} uploaded &bull; ${sb.subMissingSlots} missing${sb.subDraftSlots > 0 ? ` &bull; ${sb.subDraftSlots} draft` : ''}
+                  </div>
+                </div>
+                <div class="checklist-progress-wrap">
+                  <div class="checklist-progress-track">
+                    <div class="checklist-progress-fill" style="width: ${sb.subPct}%;"></div>
+                  </div>
+                  <span style="font-size: 0.8rem; font-weight: 700; min-width: 38px; text-align: right;">${sb.subPct}%</span>
+                </div>
+              </div>
+              <div class="checklist-subject-general">
+                <strong style="color: var(--text-secondary);">Subject-Wide Files (No Chapter):</strong>
+                ${generalBar}
+              </div>
+              ${tableHtml}
+            </div>
+          `;
+        }).join('');
+      }
+
+      return `
+        <div class="checklist-board-section">
+          <div class="checklist-board-header">
+            <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+              <span class="badge badge-primary">${UI.escapeHtml(g.board.code || g.board.name)}</span>
+              <strong style="font-size: 1rem;">${UI.escapeHtml(g.board.name)} &rsaquo; ${UI.escapeHtml(g.cls.name)}</strong>
+              <span class="text-muted" style="font-size: 0.83rem;">(${g.allSubjectCount} subjects, ${g.bcChapterCount} chapters)</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+              <span class="badge badge-success">${g.bcCoveredSlots} Covered</span>
+              ${g.bcDraftSlots > 0 ? `<span class="badge badge-warning">${g.bcDraftSlots} Draft</span>` : ''}
+              <span class="badge ${g.bcMissingSlots > 0 ? 'badge-danger' : 'badge-success'}">${g.bcMissingSlots} Missing</span>
+              <span class="badge badge-secondary">${g.bcPct}%</span>
+            </div>
+          </div>
+          ${bodyHtml}
+        </div>
+      `;
+    });
+
+    return htmlParts.join('');
+  }
+
+  function checklistDrillDown(boardId, classId) {
+    const bSel = document.getElementById('admin-checklist-board-filter');
+    const cSel = document.getElementById('admin-checklist-class-filter');
+    const sSel = document.getElementById('admin-checklist-subject-filter');
+    if (bSel) bSel.value = boardId || '';
+    syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, isFilter: true });
+    if (cSel) cSel.value = classId || '';
+    syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, isFilter: true });
+
+    checklistViewMode = 'matrix';
+    document.querySelectorAll('[data-checklist-view]').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-checklist-view') === 'matrix');
+    });
+    renderContentChecklist();
+  }
+
+  function checklistQuickUpload(boardId, classId, subjectId, chapterId, colKey) {
+    if (colKey === 'quiz') {
+      document.getElementById('quiz-modal-title').textContent = 'Add Quiz Question';
+      document.getElementById('quiz-question-form')?.reset();
+      document.getElementById('qq-edit-id').value = '';
+      document.getElementById('qq-math-preview-box')?.classList.add('hidden');
+      const bSel = document.getElementById('qq-board-select');
+      const cSel = document.getElementById('qq-class-select');
+      const sSel = document.getElementById('qq-subject-select');
+      const chSel = document.getElementById('qq-chapter-select');
+      if (bSel) bSel.value = boardId || '';
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false });
+      if (cSel) cSel.value = classId || '';
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false });
+      if (sSel) sSel.value = subjectId || '';
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false });
+      if (chSel && chapterId) chSel.value = chapterId;
+      document.getElementById('quiz-question-modal')?.showModal();
+      return;
+    }
+
+    if (colKey === 'video') {
+      switchTab('videos');
+      return;
+    }
+
+    if (colKey && colKey.startsWith('res:')) {
+      const resType = colKey.slice(4);
+      document.getElementById('resource-modal-title').textContent = 'Create Study Resource';
+      document.getElementById('resource-modal-form')?.reset();
+      document.getElementById('res-edit-id').value = '';
+      const bSel = document.getElementById('res-board-select');
+      const cSel = document.getElementById('res-class-select');
+      const sSel = document.getElementById('res-subject-select');
+      const chSel = document.getElementById('res-chapter-select');
+      const tSel = document.getElementById('res-type-select');
+      if (bSel) bSel.value = boardId || '';
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false, chapterOptionalLabel: '-- General / No Chapter --' });
+      if (cSel) cSel.value = classId || '';
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false, chapterOptionalLabel: '-- General / No Chapter --' });
+      if (sSel) sSel.value = subjectId || '';
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: false, chapterOptionalLabel: '-- General / No Chapter --' });
+      if (chSel && chapterId) chSel.value = chapterId;
+      if (tSel && resType) tSel.value = resType;
+      document.getElementById('resource-modal')?.showModal();
+    }
+  }
+
+  function checklistInspectCell(boardId, classId, subjectId, chapterId, colKey) {
+    if (colKey === 'quiz') {
+      const bSel = document.getElementById('admin-quiz-board-filter');
+      const cSel = document.getElementById('admin-quiz-class-filter');
+      const sSel = document.getElementById('admin-quiz-subject-filter');
+      const chSel = document.getElementById('admin-quiz-chapter-filter');
+      if (bSel) bSel.value = boardId || '';
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: true });
+      if (cSel) cSel.value = classId || '';
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: true });
+      if (sSel) sSel.value = subjectId || '';
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, chapterSel: chSel, isFilter: true });
+      if (chSel) chSel.value = chapterId || '';
+      switchTab('quiz');
+      return;
+    }
+
+    if (colKey === 'video') {
+      switchTab('videos');
+      return;
+    }
+
+    if (colKey && colKey.startsWith('res:')) {
+      const resType = colKey.slice(4);
+      const bSel = document.getElementById('admin-content-board-filter');
+      const cSel = document.getElementById('admin-content-class-filter');
+      const sSel = document.getElementById('admin-content-subject-filter');
+      const tSel = document.getElementById('admin-content-type-filter');
+      if (bSel) bSel.value = boardId || '';
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, isFilter: true });
+      if (cSel) cSel.value = classId || '';
+      syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, isFilter: true });
+      if (sSel) sSel.value = subjectId || '';
+      if (tSel) tSel.value = resType || '';
+      switchTab('content');
+    }
+  }
+
+  function checklistGoToChapters(boardId, classId, subjectId) {
+    const bSel = document.getElementById('admin-chapter-board-filter');
+    const cSel = document.getElementById('admin-chapter-class-filter');
+    const sSel = document.getElementById('admin-chapter-subject-filter');
+    if (bSel) bSel.value = boardId || '';
+    syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, isFilter: true });
+    if (cSel) cSel.value = classId || '';
+    syncCascadeSelects({ boardSel: bSel, classSel: cSel, subjectSel: sSel, isFilter: true });
+    if (sSel) sSel.value = subjectId || '';
+    switchTab('chapters');
+  }
+
+  function escapeChecklistCsvCell(val) {
+    let str = String(val ?? '');
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+
+  function exportChecklistCsv() {
+    if (!checklistLastExportRows.length) {
+      UI.showToast('No chapter checklist rows available to export for current filter.', 'warning');
+      return;
+    }
+
+    const headers = [
+      'Board',
+      'Class',
+      'Subject',
+      'Chapter',
+      'Completion %',
+      'Covered Tabs',
+      'Missing Tabs',
+      ...checklistLastExportCols.map(c => c.label)
+    ];
+
+    const lines = [headers.map(escapeChecklistCsvCell).join(',')];
+    checklistLastExportRows.forEach(row => {
+      const cellTexts = row.cells.map(c => {
+        if (c.cell.status === 'done') return `Published (${c.cell.pub})`;
+        if (c.cell.status === 'subject') return `Subject-Wide (${c.cell.pub})`;
+        if (c.cell.status === 'draft') return `Draft (${c.cell.draft})`;
+        return 'Missing';
+      });
+      const vals = [row.board, row.className, row.subject, row.chapter, row.pct, row.covered, row.missing, ...cellTexts];
+      lines.push(vals.map(escapeChecklistCsvCell).join(','));
+    });
+
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `boardsbuddy-content-checklist-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    UI.showToast('Content checklist CSV exported!', 'success');
   }
 
   /* ==========================================================================
@@ -1981,6 +2844,42 @@ const Admin = (function () {
     document.getElementById('admin-content-type-filter')?.addEventListener('change', loadContent);
     document.getElementById('admin-content-subject-filter')?.addEventListener('change', loadContent);
 
+    // Checklist filters & view controls
+    document.getElementById('admin-checklist-board-filter')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('admin-checklist-board-filter'),
+        classSel: document.getElementById('admin-checklist-class-filter'),
+        subjectSel: document.getElementById('admin-checklist-subject-filter'),
+        isFilter: true
+      });
+      renderContentChecklist();
+    });
+    document.getElementById('admin-checklist-class-filter')?.addEventListener('change', () => {
+      syncCascadeSelects({
+        boardSel: document.getElementById('admin-checklist-board-filter'),
+        classSel: document.getElementById('admin-checklist-class-filter'),
+        subjectSel: document.getElementById('admin-checklist-subject-filter'),
+        isFilter: true
+      });
+      renderContentChecklist();
+    });
+    document.getElementById('admin-checklist-subject-filter')?.addEventListener('change', renderContentChecklist);
+    document.getElementById('admin-checklist-tab-filter')?.addEventListener('change', renderContentChecklist);
+    document.getElementById('admin-checklist-status-filter')?.addEventListener('change', renderContentChecklist);
+    document.getElementById('admin-checklist-include-hidden')?.addEventListener('change', renderContentChecklist);
+    document.getElementById('checklist-refresh-btn')?.addEventListener('click', () => loadContentChecklist({ forceRefresh: true }));
+    document.getElementById('checklist-export-csv-btn')?.addEventListener('click', exportChecklistCsv);
+
+    document.querySelectorAll('[data-checklist-view]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        checklistViewMode = btn.getAttribute('data-checklist-view') === 'summary' ? 'summary' : 'matrix';
+        document.querySelectorAll('[data-checklist-view]').forEach(b => {
+          b.classList.toggle('active', b === btn);
+        });
+        renderContentChecklist();
+      });
+    });
+
     document.getElementById('res-board-select')?.addEventListener('change', () => {
       syncCascadeSelects({
         boardSel: document.getElementById('res-board-select'),
@@ -2115,6 +3014,7 @@ const Admin = (function () {
         document.getElementById('resource-modal').close();
         await loadContent();
         await loadOverview();
+        if (currentTab === 'checklist') await loadContentChecklist();
       } catch (err) {
         UI.showToast('Error saving resource: ' + err.message, 'error');
       } finally {
@@ -2500,6 +3400,7 @@ const Admin = (function () {
         UI.showToast('Quiz question saved successfully!', 'success');
         document.getElementById('quiz-question-modal').close();
         await loadQuizQuestions();
+        if (currentTab === 'checklist') await loadContentChecklist();
       } catch (err) {
         UI.showToast('Error saving quiz question: ' + err.message, 'error');
       } finally {
@@ -3480,6 +4381,7 @@ const Admin = (function () {
         UI.showToast(`Successfully uploaded "${file.name}" and saved to resource!`, 'success');
         await loadContent();
         await loadOverview();
+        if (currentTab === 'checklist') await loadContentChecklist();
       } catch (err) {
         UI.showToast('Upload failed: ' + err.message, 'error');
       } finally {

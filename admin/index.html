@@ -26,7 +26,7 @@
   <link rel="stylesheet" href="../css/base.css?v=20261218">
   <link rel="stylesheet" href="../css/layout.css?v=20261218">
   <link rel="stylesheet" href="../css/components.css?v=20261218">
-  <link rel="stylesheet" href="../css/admin.css?v=20261218">
+  <link rel="stylesheet" href="../css/admin.css?v=20261226">
   <link rel="stylesheet" href="../css/animated-concepts.css?v=20261218">
 
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
@@ -71,6 +71,11 @@
       <button class="admin-nav-item" data-tab="content">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
         <span>Content Manager</span>
+      </button>
+
+      <button class="admin-nav-item" data-tab="checklist">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg>
+        <span>Content Checklist</span>
       </button>
 
       <button class="admin-nav-item" data-tab="videos">
@@ -485,6 +490,144 @@
               <!-- Rendered by admin.js -->
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           TAB 5B: Dynamic Content Upload Checklist (Per Board & Class)
+           ===================================================================== -->
+      <section id="tab-checklist" class="admin-tab-pane">
+        <div class="subject-filter-bar checklist-toolbar">
+          <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+            <div>
+              <label for="admin-checklist-board-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Board:</label>
+              <select id="admin-checklist-board-filter" class="form-select" style="width: auto;">
+                <option value="">All Boards</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="admin-checklist-class-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Class:</label>
+              <select id="admin-checklist-class-filter" class="form-select" style="width: auto;">
+                <option value="">All Classes</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="admin-checklist-subject-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Subject:</label>
+              <select id="admin-checklist-subject-filter" class="form-select" style="width: auto;">
+                <option value="">All Subjects</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="admin-checklist-tab-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Study Tab:</label>
+              <select id="admin-checklist-tab-filter" class="form-select" style="width: auto;">
+                <option value="">All Study Tabs</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="admin-checklist-status-filter" class="font-semibold" style="font-size: 0.85rem; margin-right: 0.35rem;">Status:</label>
+              <select id="admin-checklist-status-filter" class="form-select" style="width: auto;">
+                <option value="all">All Chapters / Subjects</option>
+                <option value="pending">Pending / Missing Only</option>
+                <option value="draft">Has Drafts Only</option>
+                <option value="complete">100% Complete Only</option>
+              </select>
+            </div>
+
+            <label style="display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.84rem; font-weight: 600; cursor: pointer; margin: 0;">
+              <input type="checkbox" id="admin-checklist-include-hidden">
+              <span>Include Hidden Tabs</span>
+            </label>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;">
+            <div class="checklist-view-tabs" role="tablist" aria-label="Checklist display mode">
+              <button type="button" class="checklist-view-btn active" id="checklist-view-matrix-btn" data-checklist-view="matrix">Chapter Matrix</button>
+              <button type="button" class="checklist-view-btn" id="checklist-view-summary-btn" data-checklist-view="summary">Board &amp; Class Summary</button>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="checklist-refresh-btn" title="Reload latest database counts and study tabs">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              <span>Refresh</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="checklist-export-csv-btn">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Export CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Checklist KPI Summary -->
+        <div class="stats-grid checklist-kpi-grid" style="margin-bottom: 1.25rem;">
+          <div class="stat-card">
+            <div class="stat-icon" style="background: rgba(79, 70, 229, 0.12); color: var(--primary-600);">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            </div>
+            <div class="stat-info">
+              <h4>Overall Coverage</h4>
+              <div class="stat-value" id="checklist-kpi-coverage">0%</div>
+              <div class="text-muted" id="checklist-kpi-coverage-sub" style="font-size: 0.78rem; margin-top: 0.2rem;">0 / 0 chapter slots</div>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-icon" style="background: rgba(16, 185, 129, 0.12); color: var(--success-600);">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>
+            </div>
+            <div class="stat-info">
+              <h4>Published Items</h4>
+              <div class="stat-value" id="checklist-kpi-published">0</div>
+              <div class="text-muted" id="checklist-kpi-published-sub" style="font-size: 0.78rem; margin-top: 0.2rem;">Live for students</div>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-icon" style="background: rgba(245, 158, 11, 0.12); color: var(--warning-600);">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </div>
+            <div class="stat-info">
+              <h4>Pending Drafts</h4>
+              <div class="stat-value" id="checklist-kpi-drafts">0</div>
+              <div class="text-muted" id="checklist-kpi-drafts-sub" style="font-size: 0.78rem; margin-top: 0.2rem;">Uploaded, not published</div>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-icon" style="background: rgba(239, 68, 68, 0.12); color: var(--danger-600);">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+            </div>
+            <div class="stat-info">
+              <h4>Missing Slots</h4>
+              <div class="stat-value" id="checklist-kpi-missing">0</div>
+              <div class="text-muted" id="checklist-kpi-missing-sub" style="font-size: 0.78rem; margin-top: 0.2rem;">Click any Missing badge to upload</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Legend & Dynamic Columns Info -->
+        <div class="checklist-legend-bar" id="checklist-legend-bar">
+          <div class="checklist-legend-items">
+            <span class="checklist-pill is-done">&#10003; N Pub</span>
+            <span class="text-muted">Chapter upload published</span>
+            <span class="checklist-pill is-subject">&#10003; Subject (N)</span>
+            <span class="text-muted">Full-subject PDF/Paper uploaded</span>
+            <span class="checklist-pill is-draft">Draft (N)</span>
+            <span class="text-muted">Saved as draft only</span>
+            <span class="checklist-pill is-missing">+ Missing</span>
+            <span class="text-muted">Not uploaded yet (click to upload)</span>
+          </div>
+          <div class="text-muted" id="checklist-active-tabs-hint" style="font-size: 0.8rem;">
+            Synced automatically with Manage Study Tabs
+          </div>
+        </div>
+
+        <!-- Checklist Dynamic Output -->
+        <div id="checklist-content-container">
+          <div class="table-container" style="padding: 2.5rem; text-align: center; color: var(--text-muted);">
+            Loading dynamic content checklist...
+          </div>
         </div>
       </section>
 
@@ -2024,6 +2167,6 @@
   <script defer src="../js/utils/video-player.js?v=20261224"></script>
   <script defer src="../js/utils/ai-video-studio.js?v=20261224"></script>
   <script defer src="../js/utils/admin-videos.js?v=20261224"></script>
-  <script defer src="../js/pages/admin.js?v=20261225"></script>
+  <script defer src="../js/pages/admin.js?v=20261226"></script>
 </body>
 </html>
